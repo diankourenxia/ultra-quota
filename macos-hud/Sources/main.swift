@@ -539,6 +539,10 @@ final class QuotaStore: ObservableObject {
         onSummaryChanged?()
     }
 
+    var freeImagePool: PoolReport? {
+        pools.first(where: { $0.pool.id == "flow_free_images" })
+    }
+
     var effectiveTopAdvice: (tag: String, title: String, detail: String, actionLabel: String, severity: String) {
         if let top = advice?.items?.first, let title = top.title, !title.isEmpty {
             return (
@@ -557,13 +561,17 @@ final class QuotaStore: ObservableObject {
             let title = resetStr.isEmpty
                 ? "Flow 剩 \(QuotaFmt.num(fl)) 积分，建议优先消耗"
                 : "Flow 剩 \(QuotaFmt.num(fl)) 积分（\(resetStr) 重置）"
-            let cuTip: String
-            if let cu = colabPool?.account.balance, cu > 0 {
-                cuTip = "月底积分重置不结转，短镜优先走 Flow；Colab L4 约可跑 \(Int(floor(cu / 2.0)))h。"
-            } else {
-                cuTip = "月底积分重置不结转，短镜和氛围视频建议优先走 Flow 队列。"
+            var parts: [String] = []
+            if let img = freeImagePool, img.today.limit > 0 {
+                parts.append("免费图今日余 \(QuotaFmt.num(img.today.signedRemaining))/\(QuotaFmt.num(img.today.limit)) 张（0积分）")
             }
-            return ("优先消耗", title, cuTip, "去调用", "tip")
+            if let cu = colabPool?.account.balance, cu > 0 {
+                parts.append("Colab L4 约可跑 \(Int(floor(cu / 2.0)))h")
+            }
+            let detail = parts.isEmpty
+                ? "月底积分重置不结转，短镜和氛围视频建议优先走 Flow 队列。"
+                : parts.joined(separator: " · ") + "。"
+            return ("优先消耗", title, detail, "去调用", "tip")
         }
         if let cu = colabPool?.account.balance, cu > 0 {
             return ("GPU 选卡", "Colab 剩 \(QuotaFmt.num(cu)) CU（L4 约 \(Int(floor(cu / 2.0)))h）", "8 步 FastH3 出片优先选 L4 性价比最高，跑完记得停表。", "去调用", "tip")
@@ -590,7 +598,34 @@ final class QuotaStore: ObservableObject {
     }
 
     var pools: [PoolReport] {
-        report?.pools ?? []
+        var list = report?.pools ?? []
+        if !list.contains(where: { $0.pool.id == "flow_free_images" }),
+           let flow = list.first(where: { $0.pool.syncSource == "quota_flow" }) {
+            let synth = PoolReport(
+                pool: QuotaPool(
+                    id: "flow_free_images",
+                    name: "Flow 每日免费生图",
+                    unit: "张",
+                    builtin: true,
+                    syncSource: "",
+                    account: flow.pool.account,
+                    balance: nil,
+                    dailyLimit: 1000,
+                    monthlyLimit: 30000,
+                    lastSyncedAt: flow.pool.lastSyncedAt,
+                    meta: PoolMeta(plan: nil, burnRatePerHour: nil, activeSessions: nil, resetAt: nil, usedGb: nil, totalGb: nil, tierCapUsd: nil, billingAccountId: nil, model: "Nano Banana 2.1", zeroCredit: true)
+                ),
+                today: PeriodStats(dateKey: report?.todayKey, monthKey: nil, used: 0, topup: 0, limit: 1000, remaining: 1000, signedRemaining: 1000, percentUsed: 0, overBudget: false, daysRemaining: nil, avgDailyUsed: nil),
+                month: PeriodStats(dateKey: nil, monthKey: report?.monthKey, used: 0, topup: 0, limit: 30000, remaining: 30000, signedRemaining: 30000, percentUsed: 0, overBudget: false, daysRemaining: nil, avgDailyUsed: nil),
+                account: AccountSummary(balance: nil, avg7Daily: 0, estimatedDaysLeft: nil),
+                dailyChart7: [],
+                dailyRows: [],
+                monthlyRows: [],
+                recentEvents: []
+            )
+            list.append(synth)
+        }
+        return list
     }
 
     var accounts: [String] {
@@ -658,8 +693,12 @@ final class QuotaStore: ObservableObject {
         var map: [String: [PoolReport]] = [:]
         var titles: [String: String] = [:]
 
+        let flowAccount = (flowPool?.pool.account ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         for item in visiblePools {
-            let acc = (item.pool.account ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            var acc = (item.pool.account ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if acc.isEmpty && item.pool.id == "flow_free_images" && !flowAccount.isEmpty {
+                acc = flowAccount
+            }
             let gid: String
             let gtitle: String
             if !acc.isEmpty {
@@ -1692,7 +1731,7 @@ struct QuotaOverviewTab: View {
                                 QuotaPoolRow(
                                     item: item,
                                     isSyncing: store.isSyncing,
-                                    canDelete: store.isOnline && item.pool.builtin != true && (item.pool.syncSource ?? "").isEmpty,
+                                    canDelete: store.isOnline && item.pool.builtin != true && item.pool.id != "flow_free_images" && (item.pool.syncSource ?? "").isEmpty,
                                     onInspect: {
                                         store.selectedPoolId = item.pool.id
                                         store.selectedTab = .ledger
