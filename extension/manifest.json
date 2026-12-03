@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "UltraQuota — Google AI Ultra 余量雷达、调度建议与一键调用",
   "short_name": "UltraQuota",
-  "version": "1.2.1",
-  "description": "按已登录 Google 账号一键静默查询 Colab 算力点、Flow 积分、Drive 30TB 与 AI Studio 赠金；自动生成月底防浪费与 GPU 选卡建议，内置 Colab 一键启停、ComfyUI FastH3 与 Google Flow 排队出片及自动核减账本。",
+  "version": "1.2.2",
+  "description": "按已登录 Google 账号一键静默查询 Colab 算力点、Flow 积分、Flow 每日免费生图、Drive 30TB 与 AI Studio 赠金；自动监听网页出图与扣费对账，内置 Colab 一键启停、ComfyUI FastH3 与 Google Flow 排队调用。",
   "icons": {
     "16": "assets/icons/icon16.png",
     "32": "assets/icons/icon32.png",
@@ -27,6 +27,17 @@
     "service_worker": "background.js",
     "type": "module"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://flow.google.com/*"
+      ],
+      "js": [
+        "content/flow-tracker.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "permissions": [
     "storage",
     "tabs",

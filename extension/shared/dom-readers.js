@@ -189,11 +189,46 @@
       const resetMatch =
         popText.match(/Resets\s+([^.\n]+?)(?=\s+Upgrade|\s+Manage|\s+Create|\s+Sign out|$)/i) ||
         popText.match(/重置[时间于：:]?\s*([^\s.。]+)/i);
+
+      // Scan visible Flow grid tiles for today's non-uploaded generated images (deduped by /asb/<id>).
+      const todayFlowDate = `Created ${new Date().toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })}`;
+      const todayGeneratedImageIds = [];
+      const seenMediaIds = new Set();
+      const imageTiles = document.querySelectorAll('img[alt="Tile displaying a user\'s image"]');
+      for (const img of imageTiles) {
+        let p = img.parentElement;
+        let cardText = "";
+        for (let depth = 0; depth < 10 && p && p !== document.body; depth += 1) {
+          if (p.classList?.contains("cdk-virtual-scrollable") || p.tagName === "MAIN") break;
+          const t = p.innerText || "";
+          if (t.includes("Created ")) {
+            cardText = t;
+            break;
+          }
+          p = p.parentElement;
+        }
+        if (!cardText || !cardText.includes(todayFlowDate)) continue;
+        if (/Uploaded image/i.test(cardText)) continue;
+        if (/\b(?:Omni|Veo)\b/i.test(cardText)) continue;
+        const src = String(img.src || "");
+        const mediaId = src.match(/\/asb\/([^/?#]+)/)?.[1] || src.slice(-48);
+        if (mediaId && !seenMediaIds.has(mediaId)) {
+          seenMediaIds.add(mediaId);
+          todayGeneratedImageIds.push(mediaId);
+          if (todayGeneratedImageIds.length >= 200) break;
+        }
+      }
+
       return {
         preset,
         accountEmail: accountEmail || extractVisibleEmail(),
         balance: parseNumeric(creditMatch?.[1]),
         resetAt: resetMatch?.[1]?.trim() || "",
+        todayGeneratedImageIds,
         rawSnippet: popText.slice(0, 260),
       };
     }

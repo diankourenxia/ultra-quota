@@ -72,6 +72,10 @@ test("manifest enforces minimal privacy permissions and extension scripts are MV
   ]);
   assert.equal(manifest.optional_host_permissions.includes("<all_urls>"), false);
   assert.equal(manifest.optional_host_permissions.includes("https://*/*"), false);
+  assert.deepEqual(
+    (manifest.content_scripts || []).map((c) => ({ matches: c.matches, js: c.js })),
+    [{ matches: ["https://flow.google.com/*"], js: ["content/flow-tracker.js"] }],
+  );
 
   const jsFiles = await walkJs(extDir);
   assert.ok(jsFiles.length >= 5);
@@ -323,4 +327,82 @@ test("ComfyUI workflow builder, optional origin whitelist, dual-lane task queue,
   const hotAdvice = computeQuotaAdvice(computeQuotaReport(hotState, now), null, now);
   assert.equal(hotAdvice.items[0].severity, "danger");
   assert.equal(hotAdvice.items[0].actionType, "colab_stop");
+});
+
+test("passive Flow free image auto-tracking and grid media-ID reconciliation prevent double-counting and roll over daily", () => {
+  const day1 = new Date("2026-12-03T11:00:00+08:00").getTime();
+  let state = defaultQuotaState(day1);
+
+  // 1. User manually clicks Start generation in Flow Image mode (x2)
+  state = recordTaskUsage(
+    state,
+    {
+      poolId: "flow_free_images",
+      amount: 2,
+      source: "flow_auto_track",
+      adjustBalance: false,
+      note: "Flow 网页自动监听：Nano Banana 2.1 x2",
+    },
+    day1,
+  ).state;
+
+  // 2. Subsequent Flow sync sees those exact 2 generated media IDs -> must NOT double-count!
+  ({ state } = applyQuotaProbe(
+    state,
+    "quota_flow",
+    {
+      accountEmail: "demo.ultra@gmail.com",
+      balance: 23981,
+      resetAt: "Dec 30 at 7:17 PM",
+      todayGeneratedImageIds: ["asb_img_01", "asb_img_02"],
+    },
+    day1 + 30_000,
+  ));
+  let rep = computeQuotaReport(state, day1 + 30_000);
+  assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.used, 2);
+
+  // 3. Another Flow sync discovers 2 MORE unseen generated media IDs (total 4) -> backfills +2 only
+  ({ state } = applyQuotaProbe(
+    state,
+    "quota_flow",
+    {
+      accountEmail: "demo.ultra@gmail.com",
+      balance: 23981,
+      todayGeneratedImageIds: ["asb_img_01", "asb_img_02", "asb_img_03", "asb_img_04"],
+    },
+    day1 + 90_000,
+  ));
+  rep = computeQuotaReport(state, day1 + 90_000);
+  assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.used, 4);
+  assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.signedRemaining, 996);
+
+  // 4. Repeating the same probe with identical IDs adds 0
+  ({ state } = applyQuotaProbe(
+    state,
+    "quota_flow",
+    {
+      accountEmail: "demo.ultra@gmail.com",
+      balance: 23981,
+      todayGeneratedImageIds: ["asb_img_03", "asb_img_04"],
+    },
+    day1 + 120_000,
+  ));
+  rep = computeQuotaReport(state, day1 + 120_000);
+  assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.used, 4);
+
+  // 5. Next day rolls over cleanly: today.used resets and new media IDs count from 0
+  const day2 = new Date("2026-12-04T09:00:00+08:00").getTime();
+  ({ state } = applyQuotaProbe(
+    state,
+    "quota_flow",
+    {
+      accountEmail: "demo.ultra@gmail.com",
+      balance: 23981,
+      todayGeneratedImageIds: ["asb_day2_01"],
+    },
+    day2,
+  ));
+  rep = computeQuotaReport(state, day2);
+  assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.used, 1);
+  assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").month.used, 5);
 });

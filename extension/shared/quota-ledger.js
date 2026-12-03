@@ -348,10 +348,47 @@ export function applyQuotaProbe(rawState, sourceId, probe, nowMs = Date.now()) {
     if (freeImgPool) {
       if (account && !freeImgPool.account) freeImgPool.account = account;
       freeImgPool.lastSyncedAt = nowMs;
+      const todayKey = localDateParts(nowMs).dateKey;
+      const prevTracked =
+        freeImgPool.meta?.trackedMediaDate === todayKey && Array.isArray(freeImgPool.meta?.trackedMediaIds)
+          ? freeImgPool.meta.trackedMediaIds.map((x) => String(x || "")).filter(Boolean)
+          : [];
+      const mergedSet = new Set(prevTracked);
+      const incomingIds = Array.isArray(probe.todayGeneratedImageIds) ? probe.todayGeneratedImageIds : [];
+      for (const rawId of incomingIds) {
+        const cleanId = String(rawId || "").trim();
+        if (cleanId) mergedSet.add(cleanId);
+      }
+      const mergedIds = [...mergedSet].slice(0, 500);
+
+      // Reconcile any newly discovered Flow-generated images without double-counting click-tracked usage.
+      if (mergedIds.length > 0) {
+        const alreadyLoggedToday = roundNum(
+          state.events
+            .filter((ev) => ev?.poolId === freeImgPool.id && ev?.kind === "usage" && ev?.dateKey === todayKey)
+            .reduce((sum, ev) => sum + (Number(ev.amount) || 0), 0),
+          2,
+        );
+        const missing = Math.round(mergedIds.length - alreadyLoggedToday);
+        if (missing > 0) {
+          appendEvent(state, {
+            poolId: freeImgPool.id,
+            kind: "usage",
+            amount: missing,
+            source: "account_sync",
+            note: `Flow 页面今日生成图自动补账：新发现 ${missing} 张（累计 ${mergedIds.length} 张）`,
+            ts: nowMs,
+            adjustBalance: false,
+          });
+        }
+      }
+
       freeImgPool.meta = {
         ...(freeImgPool.meta || {}),
         resetCycle: "daily",
         zeroCredit: probe.freeImageZeroCredit !== false,
+        trackedMediaDate: todayKey,
+        trackedMediaIds: mergedIds,
         ...(probe.imageModel ? { model: probe.imageModel } : {}),
       };
     }

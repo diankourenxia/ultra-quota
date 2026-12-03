@@ -45,6 +45,7 @@ const STORAGE_KEY = "ultraQuota.state.v1";
 const TASKS_STORAGE_KEY = "ultraQuota.tasks.v1";
 const AUTO_SYNC_ALARM = "ultra-quota-autosync";
 const TASK_PUMP_ALARM = "ultra-quota-task-pump";
+const FLOW_POST_VIDEO_SYNC_ALARM = "ultra-quota-flow-post-video";
 const BILLING_NOTIFICATION_ID = "ultra-quota-colab-billing";
 const BILLING_ALERT_COOLDOWN_MS = 15 * 60 * 1000;
 const LOCAL_HUD_PUSH_URL = "http://127.0.0.1:17890/push";
@@ -54,6 +55,7 @@ let pumpInFlight = false;
 let pumpRerun = false;
 let pumpTimer = null;
 let batchHadComfyActive = false;
+let lastExtensionFlowSubmitAt = 0;
 
 async function loadState() {
   const stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -961,6 +963,7 @@ async function pumpFlowLane(taskState, quotaState) {
     const { tab } = await openOrReuseSilentTab(QUOTA_SOURCES.quota_flow, customUrl, "/project/");
     if (!tab?.id) throw new Error("无法打开 Google Flow 页面");
 
+    lastExtensionFlowSubmitAt = Date.now();
     const submitted = await runPageActionInTab(
       tab.id,
       "flow_submit",
@@ -1100,6 +1103,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     void syncSources(null);
   } else if (alarm.name === TASK_PUMP_ALARM) {
     void triggerPump();
+  } else if (alarm.name === FLOW_POST_VIDEO_SYNC_ALARM) {
+    void syncSources(["quota_flow"]);
   }
 });
 
@@ -1214,6 +1219,45 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const current = await loadState();
         const next = await saveState(recordManualEvent(current, message.payload || {}));
         return { ok: true, report: computeQuotaReport(next) };
+      }
+      case "FLOW_PAGE_GENERATION": {
+        const payload = message.payload || {};
+        const now = Date.now();
+        // Skip triggers originated by our own extension queue runner to prevent double-counting.
+        if (now - lastExtensionFlowSubmitAt < 8000) {
+          return { ok: true, skipped: "extension_runner" };
+        }
+        const mediaType = payload.mediaType === "video" ? "video" : payload.mediaType === "image" ? "image" : "";
+        if (!mediaType) return { ok: true, skipped: "unknown_mode" };
+
+        if (mediaType === "image") {
+          const count = Math.min(8, Math.max(1, Number(payload.count) || 1));
+          const modelLabel = String(payload.model || "Nano Banana 2.1").trim();
+          const promptPart = String(payload.promptSnippet || "").trim();
+          let qState = await loadState();
+          const freePool = qState.pools.find((p) => p.id === "flow_free_images");
+          const email = String(payload.accountEmail || "").trim().toLowerCase();
+          if (freePool && email && !freePool.account) {
+            freePool.account = email;
+          }
+          const rec = recordTaskUsage(
+            qState,
+            {
+              poolId: "flow_free_images",
+              amount: count,
+              source: "flow_auto_track",
+              adjustBalance: false,
+              note: `Flow 网页自动监听：${modelLabel} x${count}（0 积分）${promptPart ? ` · ${promptPart.slice(0, 42)}` : ""}`,
+            },
+            now,
+          );
+          const saved = await saveState(rec.state);
+          return { ok: true, tracked: "flow_free_images", count, report: computeQuotaReport(saved) };
+        }
+
+        // Video generation on Flow page: schedule a delayed silent credit re-sync so real credit delta is captured.
+        chrome.alarms.create(FLOW_POST_VIDEO_SYNC_ALARM, { delayInMinutes: 1.5 });
+        return { ok: true, tracked: "flow_video_sync_scheduled" };
       }
       case "UPSERT_POOL": {
         const current = await loadState();
