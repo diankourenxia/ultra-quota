@@ -856,7 +856,26 @@ async function pumpFlowLane(taskState, quotaState) {
         active.completedAt = now;
         active.updatedAt = now;
 
-        // Re-read real Flow credits right after generation to book exact credit delta!
+        if (active.mode === "flow_image") {
+          const count = Math.max(1, Number(active.batchCount) || active.outputs.length || 1);
+          const booked = recordTaskUsage(
+            qState,
+            {
+              poolId: "flow_free_images",
+              amount: count,
+              source: "task_auto",
+              note: `Flow 免费生图：${active.label}（0 积分 · ${count} 张）`,
+              adjustBalance: false,
+            },
+            now,
+          );
+          qState = booked.state;
+          active.usageRecorded = { poolId: "flow_free_images", amount: count, unit: "张", method: "free_count" };
+          active.statusText = `免费生图完成 · 0 积分（计入今日免费图 ${count} 张，耗时 ${elapsed}s）`;
+          return { state, qState, rerun: true };
+        }
+
+        // Re-read real Flow credits right after video generation to book exact credit delta!
         let creditSpent = 0;
         try {
           const probe = await probeOneSource("quota_flow", qState);
@@ -942,7 +961,16 @@ async function pumpFlowLane(taskState, quotaState) {
     const { tab } = await openOrReuseSilentTab(QUOTA_SOURCES.quota_flow, customUrl, "/project/");
     if (!tab?.id) throw new Error("无法打开 Google Flow 页面");
 
-    const submitted = await runPageActionInTab(tab.id, "flow_submit", { prompt: nextJob.prompt }, 25000);
+    const submitted = await runPageActionInTab(
+      tab.id,
+      "flow_submit",
+      {
+        prompt: nextJob.prompt,
+        mediaType: nextJob.mode === "flow_image" ? "image" : "video",
+        batchCount: nextJob.batchCount || 1,
+      },
+      25000,
+    );
 
     state = await loadTaskState();
     const fresh = state.jobs.find((j) => j.id === nextJob.id);
@@ -1005,11 +1033,12 @@ async function pumpOnce() {
 
 // MARK: - Navigation Helpers
 
-async function openDashboardTab(poolId = "", view = "", runner = "") {
+async function openDashboardTab(poolId = "", view = "", runner = "", mode = "") {
   const baseUrl = chrome.runtime.getURL("dashboard.html");
   const hashParts = [];
   if (view) hashParts.push(`view=${encodeURIComponent(view)}`);
   if (runner) hashParts.push(`runner=${encodeURIComponent(runner)}`);
+  if (mode) hashParts.push(`mode=${encodeURIComponent(mode)}`);
   if (poolId) hashParts.push(`pool=${encodeURIComponent(poolId)}`);
   const targetUrl = hashParts.length ? `${baseUrl}#${hashParts.join("&")}` : baseUrl;
 
@@ -1220,7 +1249,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { ok: true, report: computeQuotaReport(saved), tasks: buildTasksSnapshot(await loadTaskState()) };
       }
       case "OPEN_DASHBOARD": {
-        return openDashboardTab(message.poolId || "", message.view || "", message.runner || "");
+        return openDashboardTab(message.poolId || "", message.view || "", message.runner || "", message.mode || "");
       }
       case "OPEN_SOURCE_TAB": {
         return openSourceTab(message.sourceId);

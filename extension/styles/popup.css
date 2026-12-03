@@ -210,10 +210,14 @@ body {
   gap: 6px;
 }
 
+.pop-call-row-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .pop-call-row button {
   height: 28px;
-  padding: 0 8px;
-  font-size: 12px;
+  padding: 0 6px;
+  font-size: 11.5px;
 }
 
 .pop-status {

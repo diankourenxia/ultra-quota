@@ -280,7 +280,8 @@ test("ComfyUI workflow builder, optional origin whitelist, dual-lane task queue,
 
   const demoTasks = buildDemoTaskState(now);
   const demoSummary = summarizeJobs(demoTasks, now);
-  assert.equal(demoSummary.completed, 2);
+  assert.equal(demoSummary.completed, 3);
+  assert.equal(demoSummary.totalFreeImagesRecorded, 4);
   assert.equal(demoSummary.totalFlowCreditsRecorded, 20);
   assert.equal(demoSummary.totalCuRecorded, 0.14);
   assert.equal(clearFinishedJobs(demoTasks).state.jobs.length, 0);
@@ -301,15 +302,19 @@ test("ComfyUI workflow builder, optional origin whitelist, dual-lane task queue,
   assert.equal(cu.today.used, 0.45);
   assert.equal(cu.month.used, 0.45);
 
-  // Advisor recommendations: Flow reset math, Colab L4/A100 strategy, AI Studio tip, and urgent billing override
+  // Advisor recommendations: Flow reset math, Free daily images, Colab L4/A100 strategy, and urgent billing override
   assert.equal(parseResetDaysLeft("Dec 30 at 7:17 PM", now), 28);
   const demoRep = computeQuotaReport(buildDemoQuotaState(now), now);
+  const freeImg = demoRep.pools.find((p) => p.pool.id === "flow_free_images");
+  assert.equal(freeImg.today.used, 12);
+  assert.equal(freeImg.today.signedRemaining, 988);
   const advice = computeQuotaAdvice(demoRep, buildDemoTaskState(now), now);
   assert.equal(advice.items.length, 3);
   assert.match(advice.items[0].title, /Flow 剩 24,109 积分/);
   assert.equal(advice.items[0].actionType, "open_studio_flow");
-  assert.match(advice.items[1].title, /L4 约可跑 1,734h/);
-  assert.equal(advice.items[2].actionType, "open_aistudio");
+  assert.match(advice.items[1].title, /今日免费生图余 988 \/ 1,000 张/);
+  assert.equal(advice.items[1].actionType, "open_studio_flow_image");
+  assert.match(advice.items[2].title, /L4 约可跑 1,734h/);
 
   // Active Colab billing pushes stop-guard to #1 urgent recommendation
   let hotState = buildDemoQuotaState(now);

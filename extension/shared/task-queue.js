@@ -38,6 +38,7 @@ export function normalizeTaskState(raw) {
           aspectRatio: String(j.aspectRatio || "9:16 (Vertical)"),
           megapixels: Number(j.megapixels) || 0.4,
           durationSeconds: Number(j.durationSeconds) || 5,
+          batchCount: Math.max(1, Math.min(4, Number(j.batchCount) || 1)),
           seed: j.seed !== undefined && j.seed !== null && j.seed !== "" ? Number(j.seed) : null,
           refIds: Array.isArray(j.refIds) ? j.refIds.map(String) : [],
           refNames: Array.isArray(j.refNames) ? j.refNames.map(String) : [],
@@ -90,7 +91,9 @@ export function enqueueJob(rawState, payload, nowMs = Date.now()) {
 
   const mode =
     runner === "google_flow"
-      ? "flow_video"
+      ? payload?.mode === "flow_image"
+        ? "flow_image"
+        : "flow_video"
       : payload?.mode === "fl2va"
         ? "fl2va"
         : "omniref";
@@ -115,6 +118,7 @@ export function enqueueJob(rawState, payload, nowMs = Date.now()) {
     aspectRatio: String(payload?.aspectRatio || "9:16 (Vertical)"),
     megapixels: Number(payload?.megapixels) || 0.4,
     durationSeconds: Number(payload?.durationSeconds) || 5,
+    batchCount: Math.max(1, Math.min(4, Number(payload?.batchCount) || 1)),
     seed: payload?.seed !== undefined && payload?.seed !== "" && payload?.seed !== null ? Number(payload.seed) : null,
     refIds,
     refNames,
@@ -209,6 +213,7 @@ export function summarizeJobs(rawState, nowMs = Date.now()) {
   let todayCompleted = 0;
   let totalCu = 0;
   let totalFlowCredits = 0;
+  let totalFreeImages = 0;
 
   for (const job of state.jobs) {
     if (job.status === "queued") queued += 1;
@@ -224,6 +229,7 @@ export function summarizeJobs(rawState, nowMs = Date.now()) {
     if (job.usageRecorded?.amount > 0) {
       if (job.usageRecorded.unit === "CU") totalCu += Number(job.usageRecorded.amount) || 0;
       else if (job.usageRecorded.unit === "积分") totalFlowCredits += Number(job.usageRecorded.amount) || 0;
+      else if (job.usageRecorded.unit === "张") totalFreeImages += Number(job.usageRecorded.amount) || 0;
     }
   }
 
@@ -237,6 +243,7 @@ export function summarizeJobs(rawState, nowMs = Date.now()) {
     todayCompleted,
     totalCuRecorded: roundNum(totalCu, 2),
     totalFlowCreditsRecorded: roundNum(totalFlowCredits, 2),
+    totalFreeImagesRecorded: Math.round(totalFreeImages),
   };
 }
 
@@ -251,6 +258,39 @@ export function buildDemoTaskState(nowMs = Date.now()) {
     updatedAt: nowMs - 180_000,
   };
   state.jobs = [
+    {
+      id: "demo_flow_img_1",
+      runner: "google_flow",
+      mode: "flow_image",
+      label: "主角三视图概念底图 · Nano Banana 2.1",
+      prompt: "Character turnaround sheet (front, side, back) in soft studio lighting, clean neutral backdrop, consistent outfit and proportions.",
+      aspectRatio: "16:9",
+      megapixels: 0.4,
+      durationSeconds: 0,
+      batchCount: 4,
+      seed: null,
+      refIds: [],
+      refNames: [],
+      uploadedNames: [],
+      comfyUrl: "",
+      projectUrl: "https://flow.google.com/",
+      flowTabId: null,
+      flowBaselineSrcs: [],
+      flowSettingsText: "Image · Nano Banana 2.1 · x4",
+      beforeBalance: 24109,
+      status: "completed",
+      statusText: "免费生图完成 · 0 积分（计入今日免费图 4 张，耗时 9 秒）",
+      promptId: "",
+      pollFailures: 0,
+      createdAt: nowMs - 900_000,
+      updatedAt: nowMs - 891_000,
+      startedAt: nowMs - 900_000,
+      completedAt: nowMs - 891_000,
+      elapsedSec: 9,
+      error: "",
+      outputs: [],
+      usageRecorded: { poolId: "flow_free_images", amount: 4, unit: "张", method: "free_count" },
+    },
     {
       id: "demo_flow_1",
       runner: "google_flow",

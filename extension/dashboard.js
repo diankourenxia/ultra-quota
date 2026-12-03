@@ -80,6 +80,8 @@ const els = {
   stRefDrop: document.getElementById("st-ref-drop"),
   stRefInput: document.getElementById("st-ref-input"),
   stRefList: document.getElementById("st-ref-list"),
+  stFlowMode: document.getElementById("st-flow-mode"),
+  stFlowCount: document.getElementById("st-flow-count"),
   stFlowUrl: document.getElementById("st-flow-url"),
   stJobLabel: document.getElementById("st-job-label"),
   stJobPrompt: document.getElementById("st-job-prompt"),
@@ -332,9 +334,14 @@ function parseHashState() {
   const pool = params.get("pool");
   const view = params.get("view");
   const runner = params.get("runner");
+  const mode = params.get("mode");
   if (pool) selectedPoolId = pool;
   if (view) activeView = view;
   if (runner === "google_flow" || runner === "comfy_h3") studioRunner = runner;
+  if (mode === "flow_image" || mode === "flow_video") {
+    els.stFlowMode.value = mode;
+    els.stFlowCount.value = mode === "flow_image" ? "4" : "1";
+  }
 }
 
 function poolSubline(item) {
@@ -347,6 +354,9 @@ function poolSubline(item) {
   }
   if (pool.syncSource === "quota_flow") {
     return meta.resetAt ? `重置 ${meta.resetAt}` : "Google Flow 积分";
+  }
+  if (pool.id === "flow_free_images") {
+    return `0 积分 · ${meta.model || "Nano Banana 2.1"} · 今日已用 ${fmtNum(item.today.used)}`;
   }
   if (pool.syncSource === "quota_drive") {
     if (meta.usedGb !== undefined && meta.totalGb !== undefined) {
@@ -442,6 +452,14 @@ function render(report, tasksOverride = null) {
 function handleAdvisorAction(actionType) {
   if (actionType === "open_studio_flow") {
     studioRunner = "google_flow";
+    els.stFlowMode.value = "flow_video";
+    els.stFlowCount.value = "1";
+    switchView("studio");
+    els.stJobPrompt.focus();
+  } else if (actionType === "open_studio_flow_image") {
+    studioRunner = "google_flow";
+    els.stFlowMode.value = "flow_image";
+    els.stFlowCount.value = "4";
     switchView("studio");
     els.stJobPrompt.focus();
   } else if (actionType === "open_studio_h3") {
@@ -576,8 +594,9 @@ function renderAccountTree(visiblePools, active) {
 
       const right = document.createElement("div");
       right.className = "tree-item-right";
+      const isDailyReset = item.account.balance === null && item.today.limit > 0 && !p.syncSource;
       const val = document.createElement("div");
-      val.className = `tree-item-val num${p.unit === "USD" ? " is-money" : ""}${item.account.balance === null ? " is-empty" : ""}`;
+      val.className = `tree-item-val num${p.unit === "USD" ? " is-money" : ""}${item.account.balance === null && !isDailyReset ? " is-empty" : ""}`;
       if (item.account.balance !== null) {
         if (p.unit === "USD") {
           val.textContent = `$${fmtNum(item.account.balance)}`;
@@ -588,6 +607,12 @@ function renderAccountTree(visiblePools, active) {
           u.textContent = p.unit;
           val.appendChild(u);
         }
+      } else if (isDailyReset) {
+        val.textContent = `${fmtNum(item.today.signedRemaining)}/${fmtNum(item.today.limit)}`;
+        const u = document.createElement("span");
+        u.className = "tree-item-unit";
+        u.textContent = p.unit;
+        val.appendChild(u);
       } else {
         val.textContent = "待同步";
       }
@@ -638,6 +663,10 @@ function renderHeadlineAndCharts(active, report) {
     addMeta(`· 下次重置 ${meta.resetAt}`);
   } else if (p.syncSource === "quota_drive" && meta.usedGb !== undefined) {
     addMeta(`· 已用 ${fmtNum(meta.usedGb)} GB / 总容量 ${fmtCapacity(meta.totalGb)}`);
+  } else if (p.id === "flow_free_images") {
+    addMeta(`· 0 积分免费生图`);
+    addMeta(`· ${meta.model || "Nano Banana 2.1"}`);
+    addMeta("· 每日重置（上限可在日/月账单页自定义）");
   } else if (p.syncSource === "quota_aistudio") {
     if (meta.tierCapUsd) addMeta(`· 层级上限 $${fmtNum(meta.tierCapUsd)}`);
     if (meta.billingAccountId) {
@@ -650,7 +679,8 @@ function renderHeadlineAndCharts(active, report) {
   els.hlOpenOrigin.hidden = !p.syncSource;
 
   // Answer figure (largest number on screen, 30px)
-  els.hlBalance.className = `metric-lead num${active.account.balance === null ? " is-empty" : ""}`;
+  const isDailyResetPool = active.account.balance === null && active.today.limit > 0 && !p.syncSource;
+  els.hlBalance.className = `metric-lead num${active.account.balance === null && !isDailyResetPool ? " is-empty" : ""}`;
   if (active.account.balance !== null) {
     if (u === "USD") {
       els.hlBalance.textContent = `$${fmtNum(active.account.balance)}`;
@@ -665,10 +695,20 @@ function renderHeadlineAndCharts(active, report) {
       span.textContent = u;
       els.hlBalance.appendChild(span);
     }
+  } else if (isDailyResetPool) {
+    els.hlBalance.textContent = `${fmtNum(active.today.signedRemaining)} / ${fmtNum(active.today.limit)}`;
+    const span = document.createElement("span");
+    span.className = "metric-unit";
+    span.textContent = `${u}/日`;
+    els.hlBalance.appendChild(span);
   } else {
     els.hlBalance.textContent = "尚未同步";
   }
-  els.hlBalanceSub.textContent = p.lastSyncedAt ? `同步于 ${fmtTimestamp(p.lastSyncedAt)}` : "点击「刷新此项」获取真实余量";
+  els.hlBalanceSub.textContent = isDailyResetPool
+    ? `今日已用 ${fmtNum(active.today.used)} ${u} · 0 积分每日刷新`
+    : p.lastSyncedAt
+      ? `同步于 ${fmtTimestamp(p.lastSyncedAt)}`
+      : "点击「刷新此项」获取真实余量";
 
   // Sibling KPI cells
   els.hlTodayDate.textContent = active.today.dateKey;
@@ -1022,6 +1062,7 @@ function renderStudio(tasks, report) {
   els.qKpiQueued.textContent = String(summary.queued);
   els.qKpiToday.textContent = String(summary.todayCompleted);
   const usageParts = [];
+  if (summary.totalFreeImagesRecorded > 0) usageParts.push(`免费图 ${fmtNum(summary.totalFreeImagesRecorded)} 张`);
   if (summary.totalFlowCreditsRecorded > 0) usageParts.push(`${fmtNum(summary.totalFlowCreditsRecorded)} 积分`);
   if (summary.totalCuRecorded > 0) usageParts.push(`${fmtNum(summary.totalCuRecorded)} CU`);
   els.qKpiUsage.textContent = usageParts.length ? usageParts.join(" · ") : "0";
@@ -1069,7 +1110,14 @@ function renderStudio(tasks, report) {
 
     const runnerTag = document.createElement("span");
     runnerTag.className = `job-runner-tag${job.runner === "google_flow" ? " is-flow" : ""}`;
-    runnerTag.textContent = job.runner === "google_flow" ? "Flow" : job.mode === "fl2va" ? "FastH3 首尾帧" : "FastH3";
+    runnerTag.textContent =
+      job.runner === "google_flow"
+        ? job.mode === "flow_image"
+          ? "Flow 免费图"
+          : "Flow 视频"
+        : job.mode === "fl2va"
+          ? "FastH3 首尾帧"
+          : "FastH3";
 
     const title = document.createElement("span");
     title.className = "job-title";
@@ -1087,8 +1135,10 @@ function renderStudio(tasks, report) {
     if (job.usageRecorded?.amount > 0) {
       const usagePill = document.createElement("span");
       usagePill.className = "job-usage-pill num";
-      const prefix = job.usageRecorded.method === "delta" ? "实扣" : "估算";
-      usagePill.textContent = `${prefix} −${fmtNum(job.usageRecorded.amount)} ${job.usageRecorded.unit}`;
+      usagePill.textContent =
+        job.usageRecorded.method === "free_count"
+          ? `0 积分 · ${fmtNum(job.usageRecorded.amount)} ${job.usageRecorded.unit}`
+          : `${job.usageRecorded.method === "delta" ? "实扣" : "估算"} −${fmtNum(job.usageRecorded.amount)} ${job.usageRecorded.unit}`;
       rightGroup.appendChild(usagePill);
     }
     top.append(titleGroup, rightGroup);
@@ -1484,11 +1534,14 @@ els.stEnqueueBtn.addEventListener("click", async () => {
       renderRefChips();
       els.stEnqueueMsg.textContent = "已加入 FastH3 执行队列";
     } else {
+      const flowMode = els.stFlowMode.value === "flow_image" ? "flow_image" : "flow_video";
+      const batchCount = Math.max(1, Math.min(4, Number(els.stFlowCount.value) || 1));
       const res = await sendBg({
         type: "ENQUEUE_JOB",
         payload: {
           runner: "google_flow",
-          mode: "flow_video",
+          mode: flowMode,
+          batchCount,
           label: els.stJobLabel.value.trim(),
           prompt,
           projectUrl: els.stFlowUrl.value.trim(),
@@ -1497,7 +1550,7 @@ els.stEnqueueBtn.addEventListener("click", async () => {
       if (res?.report) render(res.report, res.tasks);
       els.stJobLabel.value = "";
       els.stJobPrompt.value = "";
-      els.stEnqueueMsg.textContent = "已加入 Google Flow 队列";
+      els.stEnqueueMsg.textContent = flowMode === "flow_image" ? "已加入 Flow 免费生图队列（0 积分）" : "已加入 Google Flow 视频队列";
     }
   } catch (err) {
     els.stEnqueueMsg.className = "form-msg is-error";
@@ -1745,6 +1798,11 @@ els.setImportFile.addEventListener("change", async () => {
 
 window.addEventListener("resize", () => {
   if (latestReport && activeView === "overview") render(latestReport);
+});
+
+window.addEventListener("hashchange", () => {
+  parseHashState();
+  switchView(activeView);
 });
 
 async function init() {

@@ -96,20 +96,40 @@ export function defaultQuotaState(nowMs = Date.now()) {
     lastSyncResults: [],
     activeSessionWarning: "",
     lastBillingAlertAt: 0,
-    pools: Object.values(QUOTA_SOURCES).map((spec) => ({
-      id: spec.basePoolId,
-      name: spec.name,
-      unit: spec.unit,
-      builtin: true,
-      syncSource: spec.id,
-      account: "",
-      balance: null,
-      dailyLimit: spec.dailyLimit,
-      monthlyLimit: spec.monthlyLimit,
-      lastSyncedAt: null,
-      meta: {},
-      updatedAt: nowMs,
-    })),
+    pools: [
+      ...Object.values(QUOTA_SOURCES).map((spec) => ({
+        id: spec.basePoolId,
+        name: spec.name,
+        unit: spec.unit,
+        builtin: true,
+        syncSource: spec.id,
+        account: "",
+        balance: null,
+        dailyLimit: spec.dailyLimit,
+        monthlyLimit: spec.monthlyLimit,
+        lastSyncedAt: null,
+        meta: {},
+        updatedAt: nowMs,
+      })),
+      {
+        id: "flow_free_images",
+        name: "Flow 每日免费生图",
+        unit: "张",
+        builtin: true,
+        syncSource: "",
+        account: "",
+        balance: null,
+        dailyLimit: 1000,
+        monthlyLimit: 30000,
+        lastSyncedAt: null,
+        meta: {
+          zeroCredit: true,
+          model: "Nano Banana 2.1",
+          resetCycle: "daily",
+        },
+        updatedAt: nowMs,
+      },
+    ],
     events: [],
   };
 }
@@ -320,6 +340,20 @@ export function applyQuotaProbe(rawState, sourceId, probe, nowMs = Date.now()) {
       state.activeSessionWarning = `Colab 正在计费：账号 ${account || "当前账号"} 有 ${sessions} 个有效会话运行中（约 ${rate} CU/小时），不用请及时断开运行时`;
     } else {
       state.activeSessionWarning = "";
+    }
+  }
+
+  if (sourceId === "quota_flow") {
+    const freeImgPool = state.pools.find((p) => p.id === "flow_free_images");
+    if (freeImgPool) {
+      if (account && !freeImgPool.account) freeImgPool.account = account;
+      freeImgPool.lastSyncedAt = nowMs;
+      freeImgPool.meta = {
+        ...(freeImgPool.meta || {}),
+        resetCycle: "daily",
+        zeroCredit: probe.freeImageZeroCredit !== false,
+        ...(probe.imageModel ? { model: probe.imageModel } : {}),
+      };
     }
   }
 
@@ -788,6 +822,29 @@ export function buildDemoQuotaState(nowMs = Date.now()) {
   byId.aistudio_billing.balance = 100;
   byId.aistudio_billing.lastSyncedAt = nowMs - 120_000;
   byId.aistudio_billing.meta = { tierCapUsd: 250, billingAccountId: "01DEMO-A1B2C3-987654" };
+
+  if (byId.flow_free_images) {
+    byId.flow_free_images.account = email;
+    byId.flow_free_images.lastSyncedAt = nowMs - 120_000;
+    byId.flow_free_images.meta = { zeroCredit: true, model: "Nano Banana 2.1", resetCycle: "daily" };
+    const freeImgDaily = [
+      [4, 24, "Flow 免费生图：角色三视图底图 × 24（0 积分）"],
+      [2, 18, "Flow 免费生图：云锚城场景氛围图 × 18（0 积分）"],
+      [1, 16, "Flow 免费生图：服装与道具概念图 × 16（0 积分）"],
+      [0, 12, "今日 Flow 免费生图：分镜关键帧 × 12（0 积分）"],
+    ];
+    for (const [daysAgo, amt, note] of freeImgDaily) {
+      appendEvent(state, {
+        poolId: "flow_free_images",
+        kind: "usage",
+        amount: amt,
+        source: "task_auto",
+        note,
+        ts: nowMs - daysAgo * day - 1_200_000,
+        adjustBalance: false,
+      });
+    }
+  }
 
   for (const [daysAgo, amt, note] of colabDaily) {
     appendEvent(state, {

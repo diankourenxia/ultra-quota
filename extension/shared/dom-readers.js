@@ -519,6 +519,42 @@
         throw new Error("未找到 Google Flow 提示词输入框，请先在 Chrome 打开一个 Flow 项目页");
       }
 
+      // Optionally switch Flow between Image (0 credits Nano Banana) and Video mode + batch count.
+      const mediaType = payload.mediaType === "image" ? "image" : payload.mediaType === "video" ? "video" : "";
+      const batchCount = Number(payload.batchCount) || 0;
+      if (mediaType || batchCount > 0) {
+        const setBtn = document.querySelector('button[aria-label="Settings trigger"]');
+        if (setBtn) {
+          clickDeep(setBtn);
+          await swSleep(350);
+          const overlay = [...document.querySelectorAll(".cdk-overlay-pane, [role='dialog'], [role='menu']")].at(-1);
+          if (overlay) {
+            if (mediaType) {
+              const targetRe = mediaType === "image" ? /\bimage\b|图片/i : /\bvideo\b|视频/i;
+              const modeBtn = [...overlay.querySelectorAll("button, [role='tab'], [role='radio'], [role='option']")].find(
+                (el) => isVisible(el) && targetRe.test((el.innerText || "").trim()),
+              );
+              if (modeBtn) {
+                clickDeep(modeBtn);
+                await swSleep(250);
+              }
+            }
+            if ([1, 2, 3, 4].includes(batchCount)) {
+              const countRe = new RegExp(`^x${batchCount}$`, "i");
+              const countBtn = [...overlay.querySelectorAll("button, [role='tab'], [role='radio'], [role='option']")].find(
+                (el) => isVisible(el) && countRe.test((el.innerText || "").trim()),
+              );
+              if (countBtn) {
+                clickDeep(countBtn);
+                await swSleep(180);
+              }
+            }
+          }
+          clickDeep(setBtn);
+          await swSleep(200);
+        }
+      }
+
       const baselineSrcs = collectFlowGeneratedMedia().map((m) => m.url);
       const settingsText = readFlowSettingsText();
 

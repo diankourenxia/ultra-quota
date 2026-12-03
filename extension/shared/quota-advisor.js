@@ -58,6 +58,7 @@ export function computeQuotaAdvice(report, tasks = null, nowMs = Date.now()) {
   const pools = Array.isArray(report?.pools) ? report.pools : [];
   const colabPool = pools.find((p) => p.pool.syncSource === "quota_colab");
   const flowPool = pools.find((p) => p.pool.syncSource === "quota_flow");
+  const freeImgPool = pools.find((p) => p.pool.id === "flow_free_images");
   const drivePool = pools.find((p) => p.pool.syncSource === "quota_drive");
   const aiStudioPool = pools.find((p) => p.pool.syncSource === "quota_aistudio");
 
@@ -118,6 +119,23 @@ export function computeQuotaAdvice(report, tasks = null, nowMs = Date.now()) {
         actionType: "open_studio_flow",
       });
     }
+  }
+
+  // 2.5 Daily free image generation allowance (Flow 0-credit Nano Banana 2.1)
+  if (freeImgPool && freeImgPool.today.limit > 0) {
+    const imgRem = Math.max(0, Number(freeImgPool.today.signedRemaining ?? freeImgPool.today.limit));
+    const imgLim = Number(freeImgPool.today.limit);
+    const model = freeImgPool.pool.meta?.model || "Nano Banana 2.1";
+    const over = freeImgPool.today.overBudget;
+    items.push({
+      id: "flow_free_images_daily",
+      severity: over ? "warn" : "tip",
+      tag: "0 积分免费图",
+      title: `今日免费生图余 ${fmtNum(imgRem)} / ${fmtNum(imgLim)} 张（${model}）`,
+      detail: "Google AI Ultra 每日刷新免费生图额度且 0 积分；角色定妆图和场景底图建议先免费出图，再喂给 FastH3 转视频。",
+      actionLabel: "去免费生图",
+      actionType: "open_studio_flow_image",
+    });
   }
 
   // 3. Colab CU GPU selection & runtime estimation
@@ -196,11 +214,11 @@ export function computeQuotaAdvice(report, tasks = null, nowMs = Date.now()) {
     flowBal > 0 && (parseResetDaysLeft(flowPool?.pool?.meta?.resetAt, nowMs) || 30) <= 30
       ? {
           runner: "google_flow",
-          summary: `本月优先消耗会重置的 Flow 积分（剩 ${fmtNum(flowBal)} 积分）；多图角色一致镜头再切 Colab FastH3（L4 2 CU/h）。`,
+          summary: `出底图优先用 Flow 0 积分免费生图（今日余 ${fmtNum(Math.max(0, freeImgPool?.today?.signedRemaining ?? 1000))} 张）；短镜消耗月底重置的 Flow 积分，多图角色一致切 Colab FastH3。`,
         }
       : {
           runner: "comfy_h3",
-          summary: "多图角色一致视频选 Colab FastH3（勾选跑完自动停表），单镜创意视频可切 Google Flow 自动核减积分。",
+          summary: "出底图先用 Flow 0 积分免费生图，多图角色一致视频选 Colab FastH3（勾选跑完自动停表），单镜创意视频切 Google Flow。",
         };
 
   return {

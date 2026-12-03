@@ -369,12 +369,29 @@
             </div>
 
             <div id="composer-flow" class="composer-section" hidden>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="st-flow-mode">Flow 生成模式</label>
+                  <select id="st-flow-mode">
+                    <option value="flow_image">免费生图（0 积分 · Nano Banana 2.1）</option>
+                    <option value="flow_video">视频生成（Veo / Omni 扣积分）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="st-flow-count">单次出图 / 视频数量</label>
+                  <select id="st-flow-count">
+                    <option value="1">1 个 (x1)</option>
+                    <option value="2">2 个 (x2)</option>
+                    <option value="4" selected>4 个 (x4)</option>
+                  </select>
+                </div>
+              </div>
               <div class="field">
                 <label for="st-flow-url">Flow 项目页地址（可选）</label>
                 <input id="st-flow-url" placeholder="留空则优先复用已打开的 flow.google.com/project/... 标签页" />
               </div>
               <div class="flow-hint-box">
-                提交时将自动复用当前 Chrome 已登录的 Google Flow 页面模型与比例配置；生成结束后自动二次对账积分余额，把真实扣除的积分记入当日与当月账本。
+                免费生图自动切换至 Image（0 积分）并把出图张数计入「今日免费生图」余量；视频模式出片后自动二次对账 Flow 积分，把真实消耗写入每日/每月账本。
               </div>
             </div>
 

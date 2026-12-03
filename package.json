@@ -1,6 +1,6 @@
 {
   "name": "ultra-quota",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "license": "MIT",
   "type": "module",
   "description": "Standalone MV3 Chrome extension + native macOS collapsible top-right HUD for Google AI Ultra quota tracking, Colab/FastH3 & Flow queues, and automated usage ledgers",

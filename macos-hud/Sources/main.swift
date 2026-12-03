@@ -149,6 +149,8 @@ struct PoolMeta: Decodable {
     let totalGb: Double?
     let tierCapUsd: Double?
     let billingAccountId: String?
+    let model: String?
+    let zeroCredit: Bool?
 }
 
 struct PeriodStats: Decodable {
@@ -1121,6 +1123,9 @@ enum QuotaFmt {
         if item.today.overBudget || item.month.overBudget {
             return .orange
         }
+        if item.pool.id == "flow_free_images" {
+            return Color(red: 0.14, green: 0.62, blue: 0.42)
+        }
         switch item.pool.syncSource {
         case "quota_colab": return cobalt
         case "quota_flow": return Color(red: 0.16, green: 0.52, blue: 0.44)
@@ -1187,6 +1192,10 @@ enum QuotaFmt {
             if let bid = meta?.billingAccountId, !bid.isEmpty { parts.append("ID \(bid)") }
             return parts.isEmpty ? "AI Studio GCP 赠金" : parts.joined(separator: " · ")
         default:
+            if item.pool.id == "flow_free_images" {
+                let model = meta?.model ?? "Nano Banana 2.1"
+                return "0 积分 · \(model) · 今日已用 \(num(item.today.used)) \(item.pool.unit)"
+            }
             return item.today.limit > 0
                 ? "今日余 \(num(item.today.signedRemaining)) / \(num(item.today.limit)) \(item.pool.unit)"
                 : "今日已用 \(num(item.today.used)) \(item.pool.unit)"
@@ -1930,9 +1939,9 @@ struct QuotaCallTab: View {
             Text("直达调用入口")
                 .font(.system(size: 12, weight: .semibold))
             HStack(spacing: 6) {
+                callShortcut(title: "Flow 免费图", sub: "0积分 · 每日刷新", sourceId: "quota_flow")
                 callShortcut(title: "Flow 生视频", sub: "优先用月度积分", sourceId: "quota_flow")
-                callShortcut(title: "Colab FastH3", sub: "L4 多图出片", sourceId: "quota_colab")
-                callShortcut(title: "AI Studio", sub: "抵扣赠金", sourceId: "quota_aistudio")
+                callShortcut(title: "Colab H3", sub: "L4 多图出片", sourceId: "quota_colab")
             }
         }
         .padding(9)
@@ -1962,7 +1971,7 @@ struct QuotaCallTab: View {
                 VStack(spacing: 6) {
                     ForEach(jobs.prefix(6)) { job in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(job.runner == "google_flow" ? "Flow" : "FastH3")
+                            Text(job.runner == "google_flow" ? (job.mode == "flow_image" ? "Flow免费图" : "Flow视频") : "FastH3")
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 2)
@@ -1980,9 +1989,12 @@ struct QuotaCallTab: View {
                             }
                             Spacer()
                             if let usage = job.usageRecorded, let amt = usage.amount, amt > 0 {
-                                Text("-\(QuotaFmt.num(amt)) \(usage.unit ?? "")")
+                                let label = usage.method == "free_count"
+                                    ? "0积分·\(QuotaFmt.num(amt))\(usage.unit ?? "")"
+                                    : "-\(QuotaFmt.num(amt)) \(usage.unit ?? "")"
+                                Text(label)
                                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                    .foregroundColor(QuotaFmt.cobalt)
+                                    .foregroundColor(usage.method == "free_count" ? Color(red: 0.14, green: 0.62, blue: 0.42) : QuotaFmt.cobalt)
                             }
                         }
                         .padding(7)

@@ -14,6 +14,7 @@ const els = {
   adviceTag: document.getElementById("pop-advice-tag"),
   adviceText: document.getElementById("pop-advice-text"),
   studioSummary: document.getElementById("pop-studio-summary"),
+  callFlowImg: document.getElementById("pop-call-flow-img"),
   callFlow: document.getElementById("pop-call-flow"),
   callH3: document.getElementById("pop-call-h3"),
   status: document.getElementById("pop-status"),
@@ -63,6 +64,10 @@ function describeMeta(item) {
       return `已用 ${fmtNum(meta.usedGb)} GB / ${tb}`;
     }
     return "Google Drive 存储余量";
+  }
+  if (pool.id === "flow_free_images") {
+    const model = meta.model || "Nano Banana 2.1";
+    return `0 积分 · ${model} · 今日已用 ${fmtNum(today.used)} 张`;
   }
   if (pool.syncSource === "quota_aistudio") {
     return meta.tierCapUsd ? `账单层级上限 $${fmtNum(meta.tierCapUsd)}` : "Google AI Studio 赠金";
@@ -149,8 +154,9 @@ function render(report, tasks = null) {
 
     const right = document.createElement("div");
     right.className = "pop-row-right";
+    const isDailyResetPool = item.account.balance === null && item.today.limit > 0 && !p.syncSource;
     const valEl = document.createElement("div");
-    valEl.className = `pop-row-val num${p.unit === "USD" ? " is-money" : ""}${item.account.balance === null ? " is-empty" : ""}`;
+    valEl.className = `pop-row-val num${p.unit === "USD" ? " is-money" : ""}${item.account.balance === null && !isDailyResetPool ? " is-empty" : ""}`;
     if (item.account.balance !== null) {
       if (p.unit === "USD") {
         valEl.textContent = `$${fmtNum(item.account.balance)}`;
@@ -161,6 +167,12 @@ function render(report, tasks = null) {
         unitSpan.textContent = p.unit;
         valEl.appendChild(unitSpan);
       }
+    } else if (isDailyResetPool) {
+      valEl.textContent = `${fmtNum(item.today.signedRemaining)}/${fmtNum(item.today.limit)}`;
+      const unitSpan = document.createElement("span");
+      unitSpan.className = "pop-row-unit";
+      unitSpan.textContent = p.unit;
+      valEl.appendChild(unitSpan);
     } else {
       valEl.textContent = "待同步";
     }
@@ -168,8 +180,13 @@ function render(report, tasks = null) {
     const track = document.createElement("div");
     track.className = "pop-mini-track";
     const fill = document.createElement("div");
-    const pct = item.month.limit > 0 ? Math.min(100, Math.max(0, item.month.percentUsed)) : 0;
-    fill.className = `pop-mini-fill${item.month.overBudget ? " is-over" : ""}`;
+    const pct = isDailyResetPool
+      ? Math.min(100, Math.max(0, item.today.percentUsed))
+      : item.month.limit > 0
+        ? Math.min(100, Math.max(0, item.month.percentUsed))
+        : 0;
+    const isOver = isDailyResetPool ? item.today.overBudget : item.month.overBudget;
+    fill.className = `pop-mini-fill${isOver ? " is-over" : ""}`;
     fill.style.width = `${pct}%`;
     track.appendChild(fill);
 
@@ -187,11 +204,19 @@ els.openDashboard.addEventListener("click", () => {
   }
 });
 
+els.callFlowImg.addEventListener("click", () => {
+  if (hasChromeRuntime) {
+    void sendBg({ type: "OPEN_DASHBOARD", view: "studio", runner: "google_flow", mode: "flow_image" });
+  } else {
+    window.open("dashboard.html#view=studio&runner=google_flow&mode=flow_image", "_blank");
+  }
+});
+
 els.callFlow.addEventListener("click", () => {
   if (hasChromeRuntime) {
-    void sendBg({ type: "OPEN_DASHBOARD", view: "studio", runner: "google_flow" });
+    void sendBg({ type: "OPEN_DASHBOARD", view: "studio", runner: "google_flow", mode: "flow_video" });
   } else {
-    window.open("dashboard.html#view=studio&runner=google_flow", "_blank");
+    window.open("dashboard.html#view=studio&runner=google_flow&mode=flow_video", "_blank");
   }
 });
 
