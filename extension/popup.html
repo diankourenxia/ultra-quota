@@ -35,15 +35,17 @@
 
       <section id="pop-ledger" class="pop-ledger" aria-label="实时账号余量"></section>
 
-      <div class="pop-studio-bar">
-        <div class="pop-studio-info">
-          <span class="pop-studio-label">调用队列</span>
-          <span id="pop-studio-summary" class="pop-studio-val num">空闲</span>
+      <section class="pop-advisor-card" aria-label="今日建议与快捷调用">
+        <div class="pop-advisor-head">
+          <span id="pop-advice-tag" class="pill">今日建议</span>
+          <span id="pop-studio-summary" class="pop-studio-val num">队列空闲</span>
         </div>
-        <div class="pop-studio-actions">
-          <button id="pop-open-studio" type="button" class="btn-secondary">打开调度台</button>
+        <div id="pop-advice-text" class="pop-advice-text">正在计算最优算力分配建议...</div>
+        <div class="pop-call-row">
+          <button id="pop-call-flow" type="button" class="btn-secondary">Flow 排队出片</button>
+          <button id="pop-call-h3" type="button" class="btn-secondary">Colab FastH3</button>
         </div>
-      </div>
+      </section>
 
       <div id="pop-status" class="pop-status" aria-live="polite"></div>
 

@@ -65,6 +65,7 @@
             <p id="overview-finding" class="page-finding">正在读取本地配额账本...</p>
           </div>
           <div class="header-actions">
+            <button id="ov-open-studio" type="button" class="btn-primary">发起调用（FastH3 / Flow）</button>
             <button id="ov-open-add-pool" type="button" class="btn-secondary">新增自定义池</button>
             <button id="ov-export-csv" type="button" class="btn-secondary">导出 CSV</button>
           </div>
@@ -254,6 +255,15 @@
             </div>
           </div>
         </div>
+
+        <!-- Actionable Smart Quota & Routing Recommendations -->
+        <section class="panel advisor-panel" aria-label="今日算力调度与防浪费建议">
+          <div class="panel-head">
+            <h2 class="panel-title">今日算力调度与防浪费建议</h2>
+            <span class="panel-sub">结合实时余量、月度重置周期与 GPU 费率本地计算 · 点击直接调用</span>
+          </div>
+          <div id="ov-advisor-grid" class="advisor-grid"></div>
+        </section>
       </section>
 
       <!-- VIEW 1.5: COMPUTE STUDIO & TASK QUEUE -->

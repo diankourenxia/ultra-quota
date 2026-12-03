@@ -37,6 +37,7 @@ import {
   buildDemoTaskState,
 } from "../extension/shared/task-queue.js";
 import { putRefBlob, getRefBlob, deleteRefBlobs } from "../extension/shared/ref-store.js";
+import { parseResetDaysLeft, computeQuotaAdvice } from "../extension/shared/quota-advisor.js";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const extDir = path.join(rootDir, "extension");
@@ -299,4 +300,22 @@ test("ComfyUI workflow builder, optional origin whitelist, dual-lane task queue,
   const cu = rep.pools.find((p) => p.pool.id === "colab_cu");
   assert.equal(cu.today.used, 0.45);
   assert.equal(cu.month.used, 0.45);
+
+  // Advisor recommendations: Flow reset math, Colab L4/A100 strategy, AI Studio tip, and urgent billing override
+  assert.equal(parseResetDaysLeft("Dec 30 at 7:17 PM", now), 28);
+  const demoRep = computeQuotaReport(buildDemoQuotaState(now), now);
+  const advice = computeQuotaAdvice(demoRep, buildDemoTaskState(now), now);
+  assert.equal(advice.items.length, 3);
+  assert.match(advice.items[0].title, /Flow 剩 24,109 积分/);
+  assert.equal(advice.items[0].actionType, "open_studio_flow");
+  assert.match(advice.items[1].title, /L4 约可跑 1,734h/);
+  assert.equal(advice.items[2].actionType, "open_aistudio");
+
+  // Active Colab billing pushes stop-guard to #1 urgent recommendation
+  let hotState = buildDemoQuotaState(now);
+  hotState.pools.find((p) => p.id === "colab_cu").meta.activeSessions = 1;
+  hotState.pools.find((p) => p.id === "colab_cu").meta.burnRatePerHour = 2.0;
+  const hotAdvice = computeQuotaAdvice(computeQuotaReport(hotState, now), null, now);
+  assert.equal(hotAdvice.items[0].severity, "danger");
+  assert.equal(hotAdvice.items[0].actionType, "colab_stop");
 });

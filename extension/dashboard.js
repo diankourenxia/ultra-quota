@@ -21,6 +21,7 @@ import {
   summarizeJobs,
 } from "./shared/task-queue.js";
 import { putRefBlob } from "./shared/ref-store.js";
+import { computeQuotaAdvice } from "./shared/quota-advisor.js";
 
 const hasChromeRuntime = typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
 
@@ -92,6 +93,8 @@ const els = {
   stJobList: document.getElementById("st-job-list"),
 
   overviewFinding: document.getElementById("overview-finding"),
+  ovOpenStudio: document.getElementById("ov-open-studio"),
+  ovAdvisorGrid: document.getElementById("ov-advisor-grid"),
   ovOpenAddPool: document.getElementById("ov-open-add-pool"),
   ovExportCsv: document.getElementById("ov-export-csv"),
   newPoolDrawer: document.getElementById("new-pool-drawer"),
@@ -328,8 +331,10 @@ function parseHashState() {
   const params = new URLSearchParams(raw);
   const pool = params.get("pool");
   const view = params.get("view");
+  const runner = params.get("runner");
   if (pool) selectedPoolId = pool;
   if (view) activeView = view;
+  if (runner === "google_flow" || runner === "comfy_h3") studioRunner = runner;
 }
 
 function poolSubline(item) {
@@ -427,10 +432,69 @@ function render(report, tasksOverride = null) {
 
   renderAccountTree(visiblePools, active);
   renderHeadlineAndCharts(active, report);
+  renderOverviewAdvisor(report, latestTasks);
   renderStudio(latestTasks, report);
   renderAnalytics(visiblePools, active, report);
   renderSettings(report);
   syncLivePolling();
+}
+
+function handleAdvisorAction(actionType) {
+  if (actionType === "open_studio_flow") {
+    studioRunner = "google_flow";
+    switchView("studio");
+    els.stJobPrompt.focus();
+  } else if (actionType === "open_studio_h3") {
+    studioRunner = "comfy_h3";
+    switchView("studio");
+    els.stJobPrompt.focus();
+  } else if (actionType === "colab_stop") {
+    els.billingStopColab.click();
+  } else if (actionType === "open_analytics") {
+    switchView("analytics");
+  } else if (actionType === "open_aistudio") {
+    void sendBg({ type: "OPEN_SOURCE_TAB", sourceId: "quota_aistudio" });
+  } else if (actionType === "open_drive") {
+    void sendBg({ type: "OPEN_SOURCE_TAB", sourceId: "quota_drive" });
+  } else if (actionType === "sync_all") {
+    void runSync(null);
+  }
+}
+
+function renderOverviewAdvisor(report, tasks) {
+  const advice = computeQuotaAdvice(report, tasks);
+  els.ovAdvisorGrid.innerHTML = "";
+  for (const item of advice.items) {
+    const card = document.createElement("article");
+    card.className = `advisor-item${item.severity === "danger" ? " is-danger" : item.severity === "warn" ? " is-warn" : ""}`;
+
+    const top = document.createElement("div");
+    top.className = "advisor-item-top";
+    const pill = document.createElement("span");
+    pill.className = `pill${item.severity === "danger" ? " is-negative" : item.severity === "warn" ? " is-warning" : " is-positive"}`;
+    pill.textContent = item.tag;
+    top.appendChild(pill);
+
+    const title = document.createElement("h3");
+    title.className = "advisor-item-title num";
+    title.textContent = item.title;
+
+    const detail = document.createElement("p");
+    detail.className = "advisor-item-detail";
+    detail.textContent = item.detail;
+
+    const foot = document.createElement("div");
+    foot.className = "advisor-item-foot";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = item.severity === "danger" ? "btn-danger-outline" : "btn-secondary";
+    btn.textContent = item.actionLabel;
+    btn.addEventListener("click", () => handleAdvisorAction(item.actionType));
+    foot.appendChild(btn);
+
+    card.append(top, title, detail, foot);
+    els.ovAdvisorGrid.appendChild(card);
+  }
 }
 
 function renderAccountTree(visiblePools, active) {
@@ -945,12 +1009,13 @@ function renderStudio(tasks, report) {
   els.stEnqueueBtn.textContent = studioRunner === "google_flow" ? "加入 Google Flow 队列" : "加入 FastH3 执行队列";
 
   // Finding & KPIs
+  const studioAdvice = computeQuotaAdvice(report, tasks);
   if (summary.running > 0) {
     els.studioFinding.textContent = `当前有 ${summary.running} 个任务正在执行、${summary.queued} 个排队中；完成后将自动核减对应账号余量。`;
   } else if (colab.isConnected) {
     els.studioFinding.textContent = "Colab 运行时在线且已就绪；如暂不生成，请记得点击「一键关机停表」避免空转扣费。";
   } else {
-    els.studioFinding.textContent = "Colab 一键启停与 ComfyUI FastH3 / Google Flow 排队出片，完成后自动将消耗写入日/月账本。";
+    els.studioFinding.textContent = `今日建议：${studioAdvice.bestChannel.summary}`;
   }
 
   els.qKpiRunning.textContent = String(summary.running);
@@ -1461,6 +1526,7 @@ els.hlOpenOrigin.addEventListener("click", () => {
   if (active?.pool?.syncSource) void sendBg({ type: "OPEN_SOURCE_TAB", sourceId: active.pool.syncSource });
 });
 
+els.ovOpenStudio.addEventListener("click", () => switchView("studio"));
 els.ovOpenAddPool.addEventListener("click", () => {
   els.newPoolDrawer.hidden = !els.newPoolDrawer.hidden;
   if (!els.newPoolDrawer.hidden) els.npName.focus();

@@ -167,32 +167,32 @@ body {
   background: var(--negative);
 }
 
-.pop-studio-bar {
+.pop-advisor-card {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
 }
 
-.pop-studio-info {
+.pop-advisor-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  min-width: 0;
 }
 
-.pop-studio-label {
+.pop-advice-text {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
+  line-height: 1.45;
 }
 
 .pop-studio-val {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -204,9 +204,15 @@ body {
   font-weight: 600;
 }
 
-.pop-studio-actions button {
-  height: 26px;
-  padding: 0 9px;
+.pop-call-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pop-call-row button {
+  height: 28px;
+  padding: 0 8px;
   font-size: 12px;
 }
 

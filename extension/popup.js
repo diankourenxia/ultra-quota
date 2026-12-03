@@ -1,5 +1,6 @@
 import { buildDemoQuotaState, computeQuotaReport } from "./shared/quota-ledger.js";
 import { buildDemoTaskState, summarizeJobs } from "./shared/task-queue.js";
+import { computeQuotaAdvice } from "./shared/quota-advisor.js";
 
 const hasChromeRuntime = typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
 
@@ -10,8 +11,11 @@ const els = {
   alertText: document.getElementById("pop-alert-text"),
   openColab: document.getElementById("pop-open-colab"),
   ledger: document.getElementById("pop-ledger"),
+  adviceTag: document.getElementById("pop-advice-tag"),
+  adviceText: document.getElementById("pop-advice-text"),
   studioSummary: document.getElementById("pop-studio-summary"),
-  openStudio: document.getElementById("pop-open-studio"),
+  callFlow: document.getElementById("pop-call-flow"),
+  callH3: document.getElementById("pop-call-h3"),
   status: document.getElementById("pop-status"),
   syncBtn: document.getElementById("pop-sync-btn"),
   freshness: document.getElementById("pop-freshness"),
@@ -78,16 +82,22 @@ function render(report, tasks = null) {
   els.alert.hidden = !warn;
   if (warn) els.alertText.textContent = warn;
 
+  const advice = computeQuotaAdvice(report, tasks);
+  const topAdvice = advice.items[0];
+  els.adviceTag.textContent = topAdvice?.tag || "今日建议";
+  els.adviceTag.className = `pill${topAdvice?.severity === "danger" ? " is-negative" : topAdvice?.severity === "warn" ? " is-warning" : " is-positive"}`;
+  els.adviceText.textContent = advice.headlineTip;
+
   const summary = tasks?.summary;
   if (summary && (summary.running > 0 || summary.queued > 0)) {
     els.studioSummary.className = "pop-studio-val num is-active";
-    els.studioSummary.textContent = `运行 ${summary.running} · 排队 ${summary.queued}`;
+    els.studioSummary.textContent = `队列：跑 ${summary.running} · 待 ${summary.queued}`;
   } else if (summary?.todayCompleted > 0) {
     els.studioSummary.className = "pop-studio-val num";
-    els.studioSummary.textContent = `今日完成 ${summary.todayCompleted} 条`;
+    els.studioSummary.textContent = `今日出片 ${summary.todayCompleted} 条`;
   } else {
     els.studioSummary.className = "pop-studio-val num";
-    els.studioSummary.textContent = tasks?.colab?.isConnected ? "Colab 在线" : "空闲";
+    els.studioSummary.textContent = tasks?.colab?.isConnected ? "Colab 在线" : "队列空闲";
   }
 
   els.freshness.textContent = fmtClock(report?.lastSyncAt);
@@ -177,11 +187,19 @@ els.openDashboard.addEventListener("click", () => {
   }
 });
 
-els.openStudio.addEventListener("click", () => {
+els.callFlow.addEventListener("click", () => {
   if (hasChromeRuntime) {
-    void sendBg({ type: "OPEN_DASHBOARD", view: "studio" });
+    void sendBg({ type: "OPEN_DASHBOARD", view: "studio", runner: "google_flow" });
   } else {
-    window.open("dashboard.html#view=studio", "_blank");
+    window.open("dashboard.html#view=studio&runner=google_flow", "_blank");
+  }
+});
+
+els.callH3.addEventListener("click", () => {
+  if (hasChromeRuntime) {
+    void sendBg({ type: "OPEN_DASHBOARD", view: "studio", runner: "comfy_h3" });
+  } else {
+    window.open("dashboard.html#view=studio&runner=comfy_h3", "_blank");
   }
 });
 

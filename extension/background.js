@@ -39,6 +39,7 @@ import {
   summarizeJobs,
 } from "./shared/task-queue.js";
 import { getRefBlob, deleteRefBlobs } from "./shared/ref-store.js";
+import { computeQuotaAdvice } from "./shared/quota-advisor.js";
 
 const STORAGE_KEY = "ultraQuota.state.v1";
 const TASKS_STORAGE_KEY = "ultraQuota.tasks.v1";
@@ -77,6 +78,7 @@ async function pushToLocalHud(quotaState, taskState) {
   try {
     const report = computeQuotaReport(quotaState);
     const tasks = buildTasksSnapshot(taskState);
+    const advice = computeQuotaAdvice(report, tasks);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1200);
     await fetch(LOCAL_HUD_PUSH_URL, {
@@ -85,6 +87,7 @@ async function pushToLocalHud(quotaState, taskState) {
       body: JSON.stringify({
         ok: true,
         quota: report,
+        advice,
         tasks: {
           colab: tasks.colab,
           summary: tasks.summary,
@@ -1002,10 +1005,11 @@ async function pumpOnce() {
 
 // MARK: - Navigation Helpers
 
-async function openDashboardTab(poolId = "", view = "") {
+async function openDashboardTab(poolId = "", view = "", runner = "") {
   const baseUrl = chrome.runtime.getURL("dashboard.html");
   const hashParts = [];
   if (view) hashParts.push(`view=${encodeURIComponent(view)}`);
+  if (runner) hashParts.push(`runner=${encodeURIComponent(runner)}`);
   if (poolId) hashParts.push(`pool=${encodeURIComponent(poolId)}`);
   const targetUrl = hashParts.length ? `${baseUrl}#${hashParts.join("&")}` : baseUrl;
 
@@ -1216,7 +1220,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { ok: true, report: computeQuotaReport(saved), tasks: buildTasksSnapshot(await loadTaskState()) };
       }
       case "OPEN_DASHBOARD": {
-        return openDashboardTab(message.poolId || "", message.view || "");
+        return openDashboardTab(message.poolId || "", message.view || "", message.runner || "");
       }
       case "OPEN_SOURCE_TAB": {
         return openSourceTab(message.sourceId);

@@ -192,7 +192,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: none;
+  flex-wrap: wrap;
 }
 
 .sync-feedback {
@@ -236,6 +236,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
 
@@ -1011,6 +1012,73 @@
   line-height: 1.6;
 }
 
+/* Overview Smart Quota Advisor */
+.advisor-panel {
+  margin-top: var(--gap);
+}
+
+.advisor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.advisor-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--ground);
+}
+
+.advisor-item.is-danger {
+  border-color: #f4c7c9;
+  background: var(--pill-negative-bg);
+}
+
+.advisor-item.is-warn {
+  border-color: var(--pill-warning-border);
+  background: var(--pill-warning-bg);
+}
+
+.advisor-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.advisor-item-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.advisor-item-detail {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  flex: 1;
+}
+
+.advisor-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.advisor-item-foot button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
 /* Compute Studio & Task Queue View */
 .colab-strip {
   display: flex;
@@ -1327,7 +1395,8 @@
 /* Responsive Tablet & Phone */
 @media (max-width: 960px) {
   .overview-grid,
-  .studio-grid {
+  .studio-grid,
+  .advisor-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

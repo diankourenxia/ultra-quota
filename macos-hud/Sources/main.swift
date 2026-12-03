@@ -12,7 +12,32 @@ struct QuotaApiResponse: Decodable {
     let error: String?
     let results: [QuotaSyncItem]?
     let quota: QuotaReport?
+    let advice: PushedAdvicePayload?
     let tasks: PushedTasksPayload?
+}
+
+struct PushedAdvicePayload: Decodable {
+    let headlineTip: String?
+    let headlineActionLabel: String?
+    let headlineActionType: String?
+    let headlineSeverity: String?
+    let bestChannel: PushedBestChannel?
+    let items: [PushedAdviceItem]?
+}
+
+struct PushedBestChannel: Decodable {
+    let runner: String?
+    let summary: String?
+}
+
+struct PushedAdviceItem: Decodable, Identifiable {
+    let id: String
+    let severity: String?
+    let tag: String?
+    let title: String?
+    let detail: String?
+    let actionLabel: String?
+    let actionType: String?
 }
 
 struct PushedTasksPayload: Decodable {
@@ -217,9 +242,9 @@ final class LocalPushServer {
 
     private let queue = DispatchQueue(label: "cn.wodeapp.ultra-quota-hud.push")
     private var listener: NWListener?
-    private let onPush: @Sendable (QuotaReport, PushedTasksPayload?) -> Void
+    private let onPush: @Sendable (QuotaReport, PushedTasksPayload?, PushedAdvicePayload?) -> Void
 
-    init(onPush: @escaping @Sendable (QuotaReport, PushedTasksPayload?) -> Void) {
+    init(onPush: @escaping @Sendable (QuotaReport, PushedTasksPayload?, PushedAdvicePayload?) -> Void) {
         self.onPush = onPush
     }
 
@@ -335,11 +360,13 @@ final class LocalPushServer {
             let decoder = JSONDecoder()
             var decodedReport: QuotaReport?
             var decodedTasks: PushedTasksPayload?
+            var decodedAdvice: PushedAdvicePayload?
             var persistData: Data = body
 
             if let env = try? decoder.decode(QuotaApiResponse.self, from: body), let q = env.quota {
                 decodedReport = q
                 decodedTasks = env.tasks
+                decodedAdvice = env.advice
             } else if let direct = try? decoder.decode(QuotaReport.self, from: body) {
                 decodedReport = direct
                 var wrapped = Data("{\"ok\":true,\"quota\":".utf8)
@@ -354,7 +381,7 @@ final class LocalPushServer {
             }
 
             Self.persistCache(persistData)
-            onPush(report, decodedTasks)
+            onPush(report, decodedTasks, decodedAdvice)
             let count = report.pools?.count ?? 0
             sendResponse(conn: conn, status: "200 OK", body: "{\"ok\":true,\"pools\":\(count)}")
             return
@@ -394,6 +421,7 @@ final class LocalPushServer {
 
 enum QuotaHUDTab: String, CaseIterable {
     case overview = "余量"
+    case call = "调用"
     case ledger = "日/月"
     case actions = "记账"
 }
@@ -427,11 +455,13 @@ final class QuotaStore: ObservableObject {
 
     @Published var report: QuotaReport? = nil
     @Published var tasks: PushedTasksPayload? = nil
+    @Published var advice: PushedAdvicePayload? = nil
     @Published var activeApiBase: String = ""
     @Published var sourceLabel: String = "连接中…"
     @Published var isOnline: Bool = false
     @Published var isFetching: Bool = false
     @Published var isSyncing: Bool = false
+    @Published var isStartingColab: Bool = false
     @Published var isStoppingColab: Bool = false
     @Published var statusNote: String? = nil
 
@@ -488,12 +518,15 @@ final class QuotaStore: ObservableObject {
         }
     }
 
-    func applyPushedReport(_ pushed: QuotaReport, tasks pushedTasks: PushedTasksPayload? = nil) {
+    func applyPushedReport(_ pushed: QuotaReport, tasks pushedTasks: PushedTasksPayload? = nil, advice pushedAdvice: PushedAdvicePayload? = nil) {
         self.pushedReport = pushed
         self.lastPushedAt = Date()
         self.report = pushed
         if let pushedTasks {
             self.tasks = pushedTasks
+        }
+        if let pushedAdvice {
+            self.advice = pushedAdvice
         }
         self.sourceLabel = "扩展直推"
         if self.selectedPoolId.isEmpty, let first = pushed.pools?.first?.pool.id {
@@ -502,6 +535,38 @@ final class QuotaStore: ObservableObject {
         setStatusNote("已接收 Chrome 扩展实时推送", autoClearSeconds: 4.0)
         maybeSendBillingNotification()
         onSummaryChanged?()
+    }
+
+    var effectiveTopAdvice: (tag: String, title: String, detail: String, actionLabel: String, severity: String) {
+        if let top = advice?.items?.first, let title = top.title, !title.isEmpty {
+            return (
+                top.tag ?? "今日建议",
+                title,
+                top.detail ?? "",
+                top.actionLabel ?? "去调用",
+                top.severity ?? "tip"
+            )
+        }
+        if activeColabSessions > 0 {
+            return ("立即止损", "Colab 有 \(activeColabSessions) 个会话计费中，不用请立即停表", "空转会持续扣除 CU，建议立即断开并删除运行时。", "一键停表", "danger")
+        }
+        if let fl = flowPool?.account.balance, fl > 0 {
+            let resetStr = flowPool?.pool.meta?.resetAt ?? ""
+            let title = resetStr.isEmpty
+                ? "Flow 剩 \(QuotaFmt.num(fl)) 积分，建议优先消耗"
+                : "Flow 剩 \(QuotaFmt.num(fl)) 积分（\(resetStr) 重置）"
+            let cuTip: String
+            if let cu = colabPool?.account.balance, cu > 0 {
+                cuTip = "月底积分重置不结转，短镜优先走 Flow；Colab L4 约可跑 \(Int(floor(cu / 2.0)))h。"
+            } else {
+                cuTip = "月底积分重置不结转，短镜和氛围视频建议优先走 Flow 队列。"
+            }
+            return ("优先消耗", title, cuTip, "去调用", "tip")
+        }
+        if let cu = colabPool?.account.balance, cu > 0 {
+            return ("GPU 选卡", "Colab 剩 \(QuotaFmt.num(cu)) CU（L4 约 \(Int(floor(cu / 2.0)))h）", "8 步 FastH3 出片优先选 L4 性价比最高，跑完记得停表。", "去调用", "tip")
+        }
+        return ("快速开始", "同步 4 项账号余量后生成算力调度建议", "点击右上角刷新按钮即可静默获取实时余额。", "去调用", "tip")
     }
 
     var runningTaskCount: Int {
@@ -692,6 +757,7 @@ final class QuotaStore: ObservableObject {
                let q = parsed.quota,
                !(q.pools ?? []).isEmpty {
                 if let t = parsed.tasks { self.tasks = t }
+                if let a = parsed.advice { self.advice = a }
                 return ("扩展缓存", q)
             }
             if let direct = try? JSONDecoder().decode(QuotaReport.self, from: data),
@@ -793,6 +859,34 @@ final class QuotaStore: ObservableObject {
             maybeSendBillingNotification()
         } catch {
             setStatusNote("查询出错：\(error.localizedDescription)", autoClearSeconds: 7.0)
+        }
+    }
+
+    func startColabNow() async {
+        guard !isStartingColab else { return }
+        isStartingColab = true
+        setStatusNote("正在启动 Colab 并抓取 ComfyUI 隧道…", autoClearSeconds: nil)
+        defer {
+            isStartingColab = false
+            onSummaryChanged?()
+        }
+        guard let base = await resolveApiBase(),
+              let url = URL(string: "\(base)/workbench/api/colab/action") else {
+            setStatusNote("独立模式：已为你打开 Colab 页面，可在 Chrome 扩展一键抓隧道", autoClearSeconds: 6.0)
+            openSourcePage("quota_colab")
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data("{\"action\":\"start\"}".utf8)
+        req.timeoutInterval = 300
+        if let (_, resp) = try? await session.data(for: req),
+           (resp as? HTTPURLResponse)?.statusCode == 200 {
+            setStatusNote("Colab 已启动，正在刷新余量状态…", autoClearSeconds: 5.0)
+            await refresh()
+        } else {
+            setStatusNote("自动开机未完成，已可切回 Colab 页面查看", autoClearSeconds: 6.0)
         }
     }
 
@@ -1387,6 +1481,8 @@ struct ExpandedQuotaHUDView: View {
                     switch store.selectedTab {
                     case .overview:
                         QuotaOverviewTab(store: store)
+                    case .call:
+                        QuotaCallTab(store: store)
                     case .ledger:
                         QuotaLedgerTab(store: store)
                     case .actions:
@@ -1445,6 +1541,51 @@ struct QuotaOverviewTab: View {
     @ObservedObject var store: QuotaStore
 
     var body: some View {
+        // Actionable Today Advice Card
+        let tip = store.effectiveTopAdvice
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text(tip.tag)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(tip.severity == "danger" ? .white : QuotaFmt.cobalt)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        Capsule().fill(tip.severity == "danger" ? Color.red : QuotaFmt.cobalt.opacity(0.14))
+                    )
+                Text("今日算力建议")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button(action: {
+                    if tip.severity == "danger" {
+                        Task { await store.stopColabNow() }
+                    } else {
+                        store.selectedTab = .call
+                    }
+                }) {
+                    Text(tip.actionLabel)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(tip.severity == "danger" ? .red : QuotaFmt.cobalt)
+                }
+                .buttonStyle(.plain)
+            }
+            Text(tip.title)
+                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                .lineLimit(2)
+            if !tip.detail.isEmpty {
+                Text(tip.detail)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(tip.severity == "danger" ? Color.red.opacity(0.1) : QuotaFmt.cobalt.opacity(0.06))
+        )
+
         if let tasks = store.tasks,
            let jobs = tasks.jobs,
            (!jobs.isEmpty || (tasks.colab?.isConnected ?? false)) {
@@ -1713,7 +1854,168 @@ struct QuotaPoolRow: View {
     }
 }
 
-// MARK: - Tab 2: Daily / Monthly Ledger
+// MARK: - Tab 2: Compute Call, Queue & Smart Routing
+
+struct QuotaCallTab: View {
+    @ObservedObject var store: QuotaStore
+
+    var body: some View {
+        let colabOn = (store.tasks?.colab?.isConnected ?? false) || store.activeColabSessions > 0
+        let routeTip = store.advice?.bestChannel?.summary ?? store.effectiveTopAdvice.detail
+
+        // Smart routing recommendation banner
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(QuotaFmt.cobalt)
+                Text("最优调用建议")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Spacer()
+            }
+            Text(routeTip.isEmpty ? "短镜优先走会月底重置的 Flow 积分，多图角色一致镜头切 Colab FastH3。" : routeTip)
+                .font(.system(size: 10.5))
+                .foregroundColor(.secondary)
+                .lineLimit(3)
+        }
+        .padding(9)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QuotaFmt.cobalt.opacity(0.07)))
+
+        // Colab GPU Runtime Controls
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("Colab GPU 运行时控制")
+                    .font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Text(colabOn ? "运行中 · 计费" : "已停表")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(colabOn ? .white : Color(red: 0.14, green: 0.65, blue: 0.36))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(colabOn ? Color.red : Color(red: 0.14, green: 0.65, blue: 0.36).opacity(0.14)))
+            }
+            Text(store.tasks?.colab?.statusText ?? (colabOn ? "运行时已连接" : "0 活跃会话 · 未消耗 CU"))
+                .font(.system(size: 10.5))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+
+            HStack(spacing: 6) {
+                Button(action: { Task { await store.startColabNow() } }) {
+                    Text(store.isStartingColab ? "启动中…" : "开机并抓隧道")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(QuotaFmt.cobalt)
+                .disabled(store.isStartingColab || store.isStoppingColab)
+
+                Button(action: { Task { await store.stopColabNow() } }) {
+                    Text(store.isStoppingColab ? "停表中…" : "一键关机停表")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.red)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.red.opacity(0.45), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(store.isStartingColab || store.isStoppingColab)
+            }
+        }
+        .padding(9)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
+
+        // Direct Call Shortcuts
+        VStack(alignment: .leading, spacing: 6) {
+            Text("直达调用入口")
+                .font(.system(size: 12, weight: .semibold))
+            HStack(spacing: 6) {
+                callShortcut(title: "Flow 生视频", sub: "优先用月度积分", sourceId: "quota_flow")
+                callShortcut(title: "Colab FastH3", sub: "L4 多图出片", sourceId: "quota_colab")
+                callShortcut(title: "AI Studio", sub: "抵扣赠金", sourceId: "quota_aistudio")
+            }
+        }
+        .padding(9)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
+
+        // Live Pushed Task Queue & Auto Usage Attribution
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("近期调用队列与自动计账")
+                    .font(.system(size: 12, weight: .semibold))
+                Spacer()
+                let runN = store.tasks?.summary?.running ?? 0
+                let qN = store.tasks?.summary?.queued ?? 0
+                let doneN = store.tasks?.summary?.todayCompleted ?? 0
+                Text(runN > 0 || qN > 0 ? "跑 \(runN) · 待 \(qN)" : "今日完成 \(doneN) 条")
+                    .font(.system(size: 10.5).monospacedDigit())
+                    .foregroundColor(runN > 0 ? QuotaFmt.cobalt : .secondary)
+            }
+
+            let jobs = store.tasks?.jobs ?? []
+            if jobs.isEmpty {
+                Text("在 Chrome 扩展「调用与队列」提交 FastH3 或 Flow 任务后，进度与实扣余量将实时推送至此。")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .padding(.vertical, 8)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(jobs.prefix(6)) { job in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(job.runner == "google_flow" ? "Flow" : "FastH3")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(job.runner == "google_flow" ? QuotaFmt.cobalt.opacity(0.14) : Color.primary.opacity(0.08)))
+                                .foregroundColor(job.runner == "google_flow" ? QuotaFmt.cobalt : .primary)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(job.label ?? job.id)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .lineLimit(1)
+                                Text(job.statusText ?? job.status ?? "")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            if let usage = job.usageRecorded, let amt = usage.amount, amt > 0 {
+                                Text("-\(QuotaFmt.num(amt)) \(usage.unit ?? "")")
+                                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                    .foregroundColor(QuotaFmt.cobalt)
+                            }
+                        }
+                        .padding(7)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.035)))
+                    }
+                }
+            }
+        }
+        .padding(9)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
+    }
+
+    private func callShortcut(title: String, sub: String, sourceId: String) -> some View {
+        Button(action: { store.openSourcePage(sourceId) }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                Text(sub)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Tab 3: Daily / Monthly Ledger
 
 struct QuotaLedgerTab: View {
     @ObservedObject var store: QuotaStore
@@ -2089,6 +2391,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--expanded") {
             store.isExpanded = true
         }
+        if CommandLine.arguments.contains("--tab=call") {
+            store.selectedTab = .call
+        }
         setupPanel()
         setupStatusBar()
         startLocalPushServer()
@@ -2110,9 +2415,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startLocalPushServer() {
-        let srv = LocalPushServer { [weak self] report, pushedTasks in
+        let srv = LocalPushServer { [weak self] report, pushedTasks, pushedAdvice in
             Task { @MainActor [weak self] in
-                self?.store.applyPushedReport(report, tasks: pushedTasks)
+                self?.store.applyPushedReport(report, tasks: pushedTasks, advice: pushedAdvice)
             }
         }
         srv.start()
