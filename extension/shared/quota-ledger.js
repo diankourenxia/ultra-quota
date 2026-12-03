@@ -43,8 +43,8 @@ export const QUOTA_SOURCES = Object.freeze({
   quota_aistudio: {
     id: "quota_aistudio",
     basePoolId: "aistudio_billing",
-    name: "AI Studio 赠金",
-    shortName: "AI Studio",
+    name: "Vertex / AI Studio 赠金",
+    shortName: "Vertex 赠金",
     unit: "USD",
     dailyLimit: 20,
     monthlyLimit: 100,
@@ -149,6 +149,10 @@ export function normalizeQuotaState(raw) {
         ? {
             ...defPool,
             ...existing,
+            name:
+              defPool.id === "aistudio_billing" && existing.name === "AI Studio 赠金"
+                ? defPool.name
+                : existing.name || defPool.name,
             builtin: true,
             syncSource: defPool.syncSource || existing.syncSource || "",
             balance:
@@ -290,6 +294,16 @@ export function applyQuotaProbe(rawState, sourceId, probe, nowMs = Date.now()) {
     ...(probe.totalGb !== undefined && probe.totalGb !== null ? { totalGb: probe.totalGb } : {}),
     ...(probe.tierCapUsd !== undefined && probe.tierCapUsd !== null ? { tierCapUsd: probe.tierCapUsd } : {}),
     ...(probe.billingAccountId ? { billingAccountId: probe.billingAccountId } : {}),
+    ...(probe.originalCreditsUsd !== undefined && probe.originalCreditsUsd !== null
+      ? { originalCreditsUsd: probe.originalCreditsUsd }
+      : {}),
+    ...(probe.creditsUsedUsd !== undefined && probe.creditsUsedUsd !== null
+      ? { creditsUsedUsd: probe.creditsUsedUsd }
+      : {}),
+    ...(probe.activeCreditCount !== undefined ? { activeCreditCount: probe.activeCreditCount } : {}),
+    ...(probe.creditName ? { creditName: String(probe.creditName).slice(0, 80) } : {}),
+    ...(probe.creditEndDate ? { creditEndDate: String(probe.creditEndDate).slice(0, 40) } : {}),
+    ...(probe.creditSource ? { creditSource: String(probe.creditSource).slice(0, 32) } : {}),
     rawSnippet: String(probe.rawSnippet || "").slice(0, 220),
   };
 

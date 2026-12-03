@@ -365,7 +365,10 @@ function poolSubline(item) {
     return "云端存储余量";
   }
   if (pool.syncSource === "quota_aistudio") {
-    return meta.tierCapUsd ? `层级上限 $${fmtNum(meta.tierCapUsd)}` : "GCP 账单赠金";
+    if (meta.originalCreditsUsd !== undefined && meta.originalCreditsUsd !== null) {
+      return `Vertex + AI Studio · 原额 $${fmtNum(meta.originalCreditsUsd)}${meta.creditEndDate ? ` · 至 ${meta.creditEndDate}` : ""}`;
+    }
+    return meta.tierCapUsd ? `Vertex + AI Studio · 上限 $${fmtNum(meta.tierCapUsd)}` : "Vertex / GCP 赠金";
   }
   return item.today.limit > 0 ? `今日余 ${fmtNum(item.today.signedRemaining)} ${pool.unit}` : "自定义配额池";
 }
@@ -668,6 +671,11 @@ function renderHeadlineAndCharts(active, report) {
     addMeta(`· ${meta.model || "Nano Banana 2.1"}`);
     addMeta("· 每日重置（上限可在日/月账单页自定义）");
   } else if (p.syncSource === "quota_aistudio") {
+    addMeta("· 覆盖 Vertex AI & AI Studio");
+    if (meta.originalCreditsUsd !== undefined && meta.originalCreditsUsd !== null) {
+      addMeta(`· 原额 $${fmtNum(meta.originalCreditsUsd)}`);
+    }
+    if (meta.creditEndDate) addMeta(`· 有效期至 ${meta.creditEndDate}`);
     if (meta.tierCapUsd) addMeta(`· 层级上限 $${fmtNum(meta.tierCapUsd)}`);
     if (meta.billingAccountId) {
       addMeta("· 账单 ID");

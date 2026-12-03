@@ -151,6 +151,11 @@ struct PoolMeta: Decodable {
     let billingAccountId: String?
     let model: String?
     let zeroCredit: Bool?
+    var originalCreditsUsd: Double? = nil
+    var creditsUsedUsd: Double? = nil
+    var creditEndDate: String? = nil
+    var creditName: String? = nil
+    var creditSource: String? = nil
 }
 
 struct PeriodStats: Decodable {
@@ -543,6 +548,10 @@ final class QuotaStore: ObservableObject {
         pools.first(where: { $0.pool.id == "flow_free_images" })
     }
 
+    var aiStudioPool: PoolReport? {
+        pools.first(where: { $0.pool.syncSource == "quota_aistudio" })
+    }
+
     var effectiveTopAdvice: (tag: String, title: String, detail: String, actionLabel: String, severity: String) {
         if let top = advice?.items?.first, let title = top.title, !title.isEmpty {
             return (
@@ -864,43 +873,180 @@ final class QuotaStore: ObservableObject {
             return
         }
 
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var bodyObj: [String: Any] = [:]
-        if let sources, !sources.isEmpty {
-            bodyObj["sources"] = sources
+        let knownBillingId = self.aiStudioPool?.pool.meta?.billingAccountId ?? ""
+        let wantsGcp = (sources == nil || sources!.isEmpty || sources!.contains("quota_aistudio"))
+        // If billingAccountId is already known, read live GCP Credits directly to avoid stale $100 static bounce on 17655.
+        let serverSources: [String]?
+        if wantsGcp && !knownBillingId.isEmpty {
+            let baseList = (sources == nil || sources!.isEmpty)
+                ? ["quota_colab", "quota_flow", "quota_drive"]
+                : sources!.filter { $0 != "quota_aistudio" }
+            serverSources = baseList
+        } else {
+            serverSources = sources
         }
-        req.httpBody = try? JSONSerialization.data(withJSONObject: bodyObj)
-        req.timeoutInterval = 60
 
-        do {
-            let (data, resp) = try await session.data(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let parsed = try? JSONDecoder().decode(QuotaApiResponse.self, from: data) else {
-                setStatusNote("同步失败，请确认 Chrome 已打开且扩展已连接", autoClearSeconds: 6.0)
+        var okCount = 0
+        var totalCount = 0
+        var failedNames: [String] = []
+
+        if serverSources == nil || !(serverSources?.isEmpty ?? true) {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            var bodyObj: [String: Any] = [:]
+            if let serverSources, !serverSources.isEmpty {
+                bodyObj["sources"] = serverSources
+            }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: bodyObj)
+            req.timeoutInterval = 60
+
+            do {
+                let (data, resp) = try await session.data(for: req)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200,
+                      let parsed = try? JSONDecoder().decode(QuotaApiResponse.self, from: data) else {
+                    setStatusNote("同步失败，请确认 Chrome 已打开且扩展已连接", autoClearSeconds: 6.0)
+                    return
+                }
+                if let q = parsed.quota {
+                    self.report = q
+                    self.isOnline = true
+                    let port = base.hasSuffix("17654") ? "17654" : "17655"
+                    self.sourceLabel = "本地 \(port)"
+                }
+                let items = parsed.results ?? []
+                okCount += items.filter { $0.ok }.count
+                totalCount += items.count
+                failedNames += items.filter { !$0.ok }.map { QuotaFmt.sourceShort($0.sourceId) }
+            } catch {
+                setStatusNote("查询出错：\(error.localizedDescription)", autoClearSeconds: 7.0)
                 return
             }
-            if let q = parsed.quota {
-                self.report = q
-                self.isOnline = true
-                let port = base.hasSuffix("17654") ? "17654" : "17655"
-                self.sourceLabel = "本地 \(port)"
-            }
-            let items = parsed.results ?? []
-            let okCount = items.filter { $0.ok }.count
-            if items.isEmpty {
-                setStatusNote(parsed.reason ?? "同步完成", autoClearSeconds: 5.0)
-            } else if okCount == items.count {
-                setStatusNote("已同步 \(okCount)/\(items.count) 项实时余量", autoClearSeconds: 5.0)
-            } else {
-                let failed = items.filter { !$0.ok }.map { QuotaFmt.sourceShort($0.sourceId) }.joined(separator: "、")
-                setStatusNote("同步 \(okCount)/\(items.count) · 未读到：\(failed)", autoClearSeconds: 7.0)
-            }
-            maybeSendBillingNotification()
-        } catch {
-            setStatusNote("查询出错：\(error.localizedDescription)", autoClearSeconds: 7.0)
         }
+
+        if wantsGcp, let bid = self.aiStudioPool?.pool.meta?.billingAccountId, !bid.isEmpty {
+            let gcpOk = await syncLiveGcpCreditsViaLocalBridge(billingAccountId: bid, apiBase: base)
+            if !knownBillingId.isEmpty {
+                totalCount += 1
+                if gcpOk { okCount += 1 } else { failedNames.append("Vertex 赠金") }
+            }
+        }
+
+        if totalCount == 0 {
+            setStatusNote("同步完成", autoClearSeconds: 5.0)
+        } else if okCount == totalCount {
+            setStatusNote("已同步 \(okCount)/\(totalCount) 项实时余量", autoClearSeconds: 5.0)
+        } else {
+            let failed = failedNames.joined(separator: "、")
+            setStatusNote("同步 \(okCount)/\(totalCount) · 未读到：\(failed)", autoClearSeconds: 7.0)
+        }
+        maybeSendBillingNotification()
+    }
+
+    @discardableResult
+    private func syncLiveGcpCreditsViaLocalBridge(billingAccountId: String, apiBase: String) async -> Bool {
+        guard let bridgeUrl = URL(string: "http://127.0.0.1:17654/agent/call") else { return false }
+
+        func bridgeCall(_ action: String, args: [String: Any], timeout: TimeInterval = 14) async -> [String: Any]? {
+            var req = URLRequest(url: bridgeUrl)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.timeoutInterval = timeout
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["action": action, "args": args])
+            guard let (data, resp) = try? await session.data(for: req),
+                  (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (obj["ok"] as? Bool) == true else {
+                return nil
+            }
+            return obj["result"] as? [String: Any]
+        }
+
+        let targetUrl = "https://console.cloud.google.com/billing/\(billingAccountId)/credits/all"
+        guard let opened = await bridgeCall("open_url", args: ["url": targetUrl, "newTab": true]),
+              let tab = opened["tab"] as? [String: Any],
+              let tabId = tab["id"] as? Int else {
+            return false
+        }
+        defer {
+            Task {
+                _ = await bridgeCall("execute", args: [
+                    "action": "page.cdp",
+                    "args": ["tabId": tabId, "method": "Page.close", "params": [String: Any]()]
+                ], timeout: 8)
+            }
+        }
+
+        let regex = try? NSRegularExpression(
+            pattern: "(?:Available|有效|可用)\\s+\\d+(?:\\.\\d+)?%\\s+\\$([\\d,]+(?:\\.\\d{1,2})?)\\s+\\$([\\d,]+(?:\\.\\d{1,2})?)",
+            options: [.caseInsensitive]
+        )
+        var remainingSum: Double = 0
+        var originalSum: Double = 0
+        var matchedRows = 0
+
+        for _ in 0..<8 {
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            guard let read = await bridgeCall("read_page", args: ["tabId": tabId], timeout: 12),
+                  let page = read["page"] as? [String: Any],
+                  let text = page["text"] as? String, !text.isEmpty else {
+                continue
+            }
+            if let regex {
+                let ns = text as NSString
+                let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+                if !matches.isEmpty {
+                    remainingSum = 0
+                    originalSum = 0
+                    matchedRows = 0
+                    for m in matches where m.numberOfRanges >= 3 {
+                        let remStr = ns.substring(with: m.range(at: 1)).replacingOccurrences(of: ",", with: "")
+                        let origStr = ns.substring(with: m.range(at: 2)).replacingOccurrences(of: ",", with: "")
+                        if let rem = Double(remStr), let orig = Double(origStr) {
+                            remainingSum += rem
+                            originalSum += orig
+                            matchedRows += 1
+                        }
+                    }
+                    if matchedRows > 0 { break }
+                }
+            }
+            if text.localizedCaseInsensitiveContains("No credits") || text.contains("暂无赠金") {
+                matchedRows = -1
+                break
+            }
+        }
+
+        guard matchedRows != 0 else { return false }
+        let liveBalance = matchedRows > 0 ? (remainingSum * 100).rounded() / 100 : 0.0
+        let origRounded = matchedRows > 0 ? (originalSum * 100).rounded() / 100 : 0.0
+        if let prevBal = self.aiStudioPool?.account.balance, abs(prevBal - liveBalance) < 0.005 {
+            return true
+        }
+        guard let recUrl = URL(string: "\(apiBase)/workbench/api/quota/record") else { return false }
+        var recReq = URLRequest(url: recUrl)
+        recReq.httpMethod = "POST"
+        recReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        recReq.timeoutInterval = 12
+        let note = origRounded > 0
+            ? "GCP Billing 实时赠金对账（Vertex / AI Studio）：剩余 $\(QuotaFmt.num(liveBalance)) / 原额 $\(QuotaFmt.num(origRounded))"
+            : "GCP Billing 实时赠金对账：$\(QuotaFmt.num(liveBalance))"
+        let payload: [String: Any] = [
+            "poolId": "aistudio_billing",
+            "kind": "calibrate",
+            "actualBalance": liveBalance,
+            "recordDiffAsUsage": true,
+            "note": note,
+        ]
+        recReq.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        if let (data, resp) = try? await session.data(for: recReq),
+           (resp as? HTTPURLResponse)?.statusCode == 200,
+           let parsed = try? JSONDecoder().decode(QuotaApiResponse.self, from: data),
+           let q = parsed.quota {
+            self.report = q
+            return true
+        }
+        return false
     }
 
     func startColabNow() async {
@@ -1129,7 +1275,12 @@ final class QuotaStore: ObservableObject {
         case "quota_colab": urlStr = "https://colab.research.google.com/"
         case "quota_flow": urlStr = "https://flow.google.com/"
         case "quota_drive": urlStr = "https://drive.google.com/drive/my-drive"
-        case "quota_aistudio": urlStr = "https://aistudio.google.com/billing"
+        case "quota_aistudio":
+            if let bid = aiStudioPool?.pool.meta?.billingAccountId, !bid.isEmpty {
+                urlStr = "https://console.cloud.google.com/billing/\(bid)/credits/all"
+            } else {
+                urlStr = "https://aistudio.google.com/billing"
+            }
         default:
             openWebWorkbench()
             return
@@ -1150,9 +1301,16 @@ enum QuotaFmt {
         case "quota_colab": return "Colab"
         case "quota_flow": return "Flow"
         case "quota_drive": return "Drive"
-        case "quota_aistudio": return "AI Studio"
+        case "quota_aistudio": return "Vertex 赠金"
         default: return src
         }
+    }
+
+    static func displayName(_ item: PoolReport) -> String {
+        if item.pool.syncSource == "quota_aistudio" && item.pool.name == "AI Studio 赠金" {
+            return "Vertex / AI Studio 赠金"
+        }
+        return item.pool.name
     }
 
     static func accentColor(for item: PoolReport) -> Color {
@@ -1226,10 +1384,20 @@ enum QuotaFmt {
             }
             return "Google Drive 存储"
         case "quota_aistudio":
-            var parts: [String] = []
-            if let cap = meta?.tierCapUsd { parts.append("层级上限 $\(num(cap))") }
-            if let bid = meta?.billingAccountId, !bid.isEmpty { parts.append("ID \(bid)") }
-            return parts.isEmpty ? "AI Studio GCP 赠金" : parts.joined(separator: " · ")
+            var parts: [String] = ["Vertex + AI Studio"]
+            if let orig = meta?.originalCreditsUsd {
+                parts.append("原额 $\(num(orig))")
+            } else if let cap = meta?.tierCapUsd {
+                parts.append("层级上限 $\(num(cap))")
+            }
+            if item.today.used > 0.001 {
+                parts.append("今日已用 $\(num(item.today.used))")
+            } else if let end = meta?.creditEndDate, !end.isEmpty {
+                parts.append("至 \(end)")
+            } else if let bid = meta?.billingAccountId, !bid.isEmpty {
+                parts.append("ID \(bid)")
+            }
+            return parts.joined(separator: " · ")
         default:
             if item.pool.id == "flow_free_images" {
                 let model = meta?.model ?? "Nano Banana 2.1"
@@ -1813,7 +1981,7 @@ struct QuotaPoolRow: View {
                     .fill(accent)
                     .frame(width: 3, height: 14)
 
-                Text(item.pool.name)
+                Text(QuotaFmt.displayName(item))
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
 

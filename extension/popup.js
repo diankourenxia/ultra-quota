@@ -70,7 +70,11 @@ function describeMeta(item) {
     return `0 积分 · ${model} · 今日已用 ${fmtNum(today.used)} 张`;
   }
   if (pool.syncSource === "quota_aistudio") {
-    return meta.tierCapUsd ? `账单层级上限 $${fmtNum(meta.tierCapUsd)}` : "Google AI Studio 赠金";
+    if (meta.originalCreditsUsd !== undefined && meta.originalCreditsUsd !== null) {
+      const used = meta.creditsUsedUsd ?? Math.max(0, Math.round((meta.originalCreditsUsd - (item.account.balance ?? 0)) * 100) / 100);
+      return `Vertex + AI Studio · 原额 $${fmtNum(meta.originalCreditsUsd)} · 已抵扣 $${fmtNum(used)}`;
+    }
+    return meta.tierCapUsd ? `Vertex + AI Studio · 层级上限 $${fmtNum(meta.tierCapUsd)}` : "Vertex / AI Studio GCP 赠金";
   }
   return `今日余 ${today.limit > 0 ? fmtNum(today.signedRemaining) : "—"} ${pool.unit}`;
 }

@@ -169,14 +169,22 @@ export function computeQuotaAdvice(report, tasks = null, nowMs = Date.now()) {
   } else {
     const aiBal = aiStudioPool?.account?.balance;
     if (aiBal !== null && aiBal !== undefined && aiBal >= 10) {
+      const orig = aiStudioPool?.pool?.meta?.originalCreditsUsd;
+      const endDate = aiStudioPool?.pool?.meta?.creditEndDate;
       const cap = aiStudioPool?.pool?.meta?.tierCapUsd;
+      const estVertexImgs = Math.floor(aiBal / 0.039);
+      const suffix = orig
+        ? ` / $${fmtNum(orig)}（约 ${fmtNum(estVertexImgs)} 张生图）`
+        : cap
+          ? `（层级上限 $${fmtNum(cap)}）`
+          : "";
       items.push({
         id: "aistudio_credits",
         severity: "tip",
-        tag: "赠金利用",
-        title: `AI Studio 仍有 $${fmtNum(aiBal)} 赠金${cap ? `（层级上限 $${fmtNum(cap)}）` : ""}`,
-        detail: "分镜提示词扩写、脚本审校等文本/多模态调用优先走 Gemini API 抵扣赠金，把 Colab CU 留给视频渲染。",
-        actionLabel: "打开 AI Studio",
+        tag: "GCP 赠金",
+        title: `Vertex / AI Studio 剩 $${fmtNum(aiBal)}${suffix}`,
+        detail: `覆盖 Vertex AI（gemini-2.5-flash-image / Imagen / Lyria）与 AI Studio 全系调用${endDate ? `，有效期至 ${endDate}` : ""}，把 Colab CU 留给视频渲染。`,
+        actionLabel: "查看 GCP 赠金",
         actionType: "open_aistudio",
       });
     } else if (drivePool?.pool?.meta?.totalGb >= 10240) {

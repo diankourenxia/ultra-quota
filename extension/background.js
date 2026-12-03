@@ -310,27 +310,76 @@ async function probeSourceInTab(spec, tabId, createdTemp) {
   return resp.quota;
 }
 
+async function probeGcpBillingCredits(billingAccountId) {
+  const cleanId = String(billingAccountId || "").trim();
+  if (!cleanId) return null;
+  const targetUrl = `https://console.cloud.google.com/billing/${encodeURIComponent(cleanId)}/credits/all`;
+  const spec = {
+    basePoolId: "gcp_billing_credits",
+    origin: "https://console.cloud.google.com",
+    pathPrefix: `/billing/${cleanId}/credits`,
+    defaultUrl: targetUrl,
+  };
+  let { tab, createdTemp } = await openOrReuseSilentTab(spec, targetUrl, spec.pathPrefix);
+  try {
+    return await probeSourceInTab(spec, tab.id, createdTemp);
+  } catch {
+    return null;
+  } finally {
+    if (createdTemp && tab?.id) {
+      await chrome.tabs.remove(tab.id).catch(() => {});
+    }
+  }
+}
+
 async function probeOneSource(sourceId, state) {
   const spec = QUOTA_SOURCES[sourceId];
   if (!spec) throw new Error(`未知采集源：${sourceId}`);
   const customUrl = sourceId === "quota_colab" ? state.settings.colabNotebookUrl : "";
   let { tab, createdTemp, targetUrl } = await openOrReuseSilentTab(spec, customUrl);
+  let probe;
   try {
     try {
-      return await probeSourceInTab(spec, tab.id, createdTemp);
+      probe = await probeSourceInTab(spec, tab.id, createdTemp);
     } catch (err) {
       if (!createdTemp && /超时|Receiving end does not exist|Frame with ID/i.test(String(err?.message || err))) {
         tab = await chrome.tabs.create({ url: targetUrl, active: false });
         createdTemp = true;
-        return await probeSourceInTab(spec, tab.id, createdTemp);
+        probe = await probeSourceInTab(spec, tab.id, createdTemp);
+      } else {
+        throw err;
       }
-      throw err;
     }
   } finally {
     if (createdTemp && tab?.id) {
       await chrome.tabs.remove(tab.id).catch(() => {});
     }
   }
+
+  // Enrich AI Studio billing with real-time GCP / Vertex AI remaining promotional credits
+  if (sourceId === "quota_aistudio" && probe) {
+    const existingPool = state.pools.find((p) => p.id === "aistudio_billing");
+    const billingId = String(probe.billingAccountId || existingPool?.meta?.billingAccountId || "").trim();
+    if (billingId) {
+      const liveCredits = await probeGcpBillingCredits(billingId);
+      if (liveCredits && liveCredits.balance !== null && liveCredits.balance !== undefined) {
+        probe = {
+          ...probe,
+          accountEmail: probe.accountEmail || liveCredits.accountEmail || "",
+          billingAccountId: billingId,
+          balance: liveCredits.balance,
+          originalCreditsUsd: liveCredits.originalCreditsUsd,
+          creditsUsedUsd: liveCredits.creditsUsedUsd,
+          activeCreditCount: liveCredits.activeCreditCount,
+          creditName: liveCredits.creditName || "",
+          creditEndDate: liveCredits.creditEndDate || "",
+          creditSource: "gcp_console",
+        };
+      }
+    }
+  }
+
+  return probe;
 }
 
 async function maybeNotifyColabBilling(state) {
@@ -1061,17 +1110,24 @@ async function openSourceTab(sourceId) {
   const spec = QUOTA_SOURCES[sourceId];
   if (!spec) throw new Error(`未知来源：${sourceId}`);
   const state = await loadState();
+  const billingId =
+    sourceId === "quota_aistudio"
+      ? String(state.pools.find((p) => p.id === "aistudio_billing")?.meta?.billingAccountId || "").trim()
+      : "";
   const targetUrl =
     (sourceId === "quota_colab" && state.settings.colabNotebookUrl) ||
     (sourceId === "quota_flow" && state.settings.flowProjectUrl) ||
+    (billingId && `https://console.cloud.google.com/billing/${encodeURIComponent(billingId)}/credits/all`) ||
     spec.defaultUrl;
-  const existing = await chrome.tabs.query({ url: `${spec.origin}/*` });
-  if (existing[0]?.id) {
-    await chrome.tabs.update(existing[0].id, { active: true });
-    if (existing[0].windowId) {
-      await chrome.windows.update(existing[0].windowId, { focused: true }).catch(() => {});
+  const queryOrigin = billingId ? "https://console.cloud.google.com" : spec.origin;
+  const existing = await chrome.tabs.query({ url: `${queryOrigin}/*` });
+  const matched = billingId ? existing.find((t) => (t.url || "").includes(`/billing/${billingId}`)) : existing[0];
+  if (matched?.id) {
+    await chrome.tabs.update(matched.id, { active: true });
+    if (matched.windowId) {
+      await chrome.windows.update(matched.windowId, { focused: true }).catch(() => {});
     }
-    return { ok: true, tabId: existing[0].id };
+    return { ok: true, tabId: matched.id };
   }
   const tab = await chrome.tabs.create({ url: targetUrl, active: true });
   return { ok: true, tabId: tab.id };

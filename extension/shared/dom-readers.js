@@ -279,6 +279,84 @@
       };
     }
 
+    if (preset === "gcp_billing_credits") {
+      await pollUntil(
+        () =>
+          /(?:Remaining value|剩余金额|剩余价值|No credits|暂无赠金|Available\s+\d+%\s+\$|有效\s+\d+%\s+\$)/i.test(
+            document.body?.innerText || "",
+          ),
+        9000,
+        400,
+      );
+
+      const text = (document.body?.innerText || "").replace(/\s+/g, " ");
+      const rows = [...document.querySelectorAll('table tbody tr, [role="row"]')];
+      let remainingUsd = 0;
+      let originalUsd = 0;
+      let activeCount = 0;
+      let creditName = "";
+      let endDate = "";
+
+      const dateRe = /(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},\s+\d{4}|\d{4}[年/-]\d{1,2}[月/-]\d{1,2}日?/g;
+
+      for (const row of rows) {
+        const rt = (row.innerText || "").replace(/\s+/g, " ").trim();
+        if (!/(?:\bAvailable\b|有效|可用)/i.test(rt)) continue;
+        const amounts = [...rt.matchAll(/\$([\d,]+(?:\.\d{1,2})?)/g)]
+          .map((m) => parseNumeric(m[1]))
+          .filter((n) => n !== null);
+        if (amounts.length < 2) continue;
+        remainingUsd += amounts[0];
+        originalUsd += amounts[1];
+        activeCount += 1;
+        if (!creditName) {
+          const namePart = rt.split(/\bAvailable\b|有效|可用/i)[0]?.trim() || "";
+          if (namePart) creditName = namePart.slice(0, 80);
+        }
+        if (!endDate) {
+          const dates = rt.match(dateRe);
+          if (dates?.length) endDate = dates[dates.length - 1];
+        }
+      }
+
+      // Fallback regex on flattened page text when GCP renders virtualized/non-table rows
+      if (activeCount === 0) {
+        const pairRe = /(?:Available|有效|可用)\s+\d+(?:\.\d+)?%\s+\$([\d,]+(?:\.\d{1,2})?)\s+\$([\d,]+(?:\.\d{1,2})?)/gi;
+        for (const m of text.matchAll(pairRe)) {
+          const rem = parseNumeric(m[1]);
+          const orig = parseNumeric(m[2]);
+          if (rem !== null && orig !== null) {
+            remainingUsd += rem;
+            originalUsd += orig;
+            activeCount += 1;
+          }
+        }
+        const dates = text.match(dateRe);
+        if (dates?.length) endDate = dates[dates.length - 1];
+        const nameMatch = text.match(/Credit application type\s+(.+?)\s+(?:Available|有效|可用)/i);
+        if (nameMatch?.[1]) creditName = nameMatch[1].trim().slice(0, 80);
+      }
+
+      const hasZeroExplicit = activeCount === 0 && /(?:No credits|暂无赠金|没有可用的赠金)/i.test(text);
+      const finalRem = activeCount > 0 ? Math.round(remainingUsd * 100) / 100 : hasZeroExplicit ? 0 : null;
+      const finalOrig = activeCount > 0 ? Math.round(originalUsd * 100) / 100 : null;
+      const usedUsd =
+        finalRem !== null && finalOrig !== null ? Math.max(0, Math.round((finalOrig - finalRem) * 100) / 100) : null;
+
+      return {
+        preset,
+        accountEmail: accountEmail || extractVisibleEmail(),
+        balance: finalRem,
+        originalCreditsUsd: finalOrig,
+        creditsUsedUsd: usedUsd,
+        activeCreditCount: activeCount,
+        creditName,
+        creditEndDate: endDate,
+        creditSource: "gcp_console",
+        rawSnippet: text.slice(0, 320),
+      };
+    }
+
     throw new Error(`不支持的采集预设：${preset}`);
   }
 

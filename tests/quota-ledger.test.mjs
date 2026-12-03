@@ -63,6 +63,7 @@ test("manifest enforces minimal privacy permissions and extension scripts are MV
     "https://flow.google.com/*",
     "https://drive.google.com/*",
     "https://aistudio.google.com/*",
+    "https://console.cloud.google.com/*",
   ]);
   assert.deepEqual(manifest.optional_host_permissions, [
     "https://*.trycloudflare.com/*",
@@ -405,4 +406,55 @@ test("passive Flow free image auto-tracking and grid media-ID reconciliation pre
   rep = computeQuotaReport(state, day2);
   assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.used, 1);
   assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").month.used, 5);
+});
+
+test("live GCP Billing Credits sync tracks Vertex AI / AI Studio real USD spend and migrates legacy pool name", () => {
+  const t0 = new Date("2026-12-03T10:00:00+08:00").getTime();
+  let state = defaultQuotaState(t0);
+  // Simulate legacy saved name
+  state.pools.find((p) => p.id === "aistudio_billing").name = "AI Studio 赠金";
+
+  ({ state } = applyQuotaProbe(
+    state,
+    "quota_aistudio",
+    {
+      accountEmail: "demo.ultra@gmail.com",
+      billingAccountId: "01DEMO-A1B2C3-987654",
+      tierCapUsd: 250,
+      balance: 100.0,
+      originalCreditsUsd: 100.0,
+      creditsUsedUsd: 0,
+      creditEndDate: "November 30, 2027",
+      creditName: "Google Developer Program premium benefit",
+      creditSource: "gcp_console",
+    },
+    t0,
+  ));
+
+  const t1 = t0 + 3_600_000;
+  ({ state } = applyQuotaProbe(
+    state,
+    "quota_aistudio",
+    {
+      accountEmail: "demo.ultra@gmail.com",
+      billingAccountId: "01DEMO-A1B2C3-987654",
+      tierCapUsd: 250,
+      balance: 99.59,
+      originalCreditsUsd: 100.0,
+      creditsUsedUsd: 0.41,
+      creditEndDate: "November 30, 2027",
+      creditName: "Google Developer Program premium benefit",
+      creditSource: "gcp_console",
+    },
+    t1,
+  ));
+
+  const rep = computeQuotaReport(state, t1);
+  const gcp = rep.pools.find((p) => p.pool.id === "aistudio_billing");
+  assert.equal(gcp.pool.name, "Vertex / AI Studio 赠金");
+  assert.equal(gcp.account.balance, 99.59);
+  assert.equal(gcp.today.used, 0.41);
+  assert.equal(gcp.month.used, 0.41);
+  assert.equal(gcp.pool.meta.originalCreditsUsd, 100);
+  assert.equal(gcp.pool.meta.creditEndDate, "November 30, 2027");
 });
