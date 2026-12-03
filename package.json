@@ -1,0 +1,19 @@
+{
+  "name": "ultra-quota",
+  "version": "1.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Standalone MV3 Chrome extension + native macOS collapsible top-right HUD for Google AI Ultra quota tracking, Colab/FastH3 & Flow queues, and automated usage ledgers",
+  "homepage": "https://github.com/diankourenxia/ultra-quota",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/diankourenxia/ultra-quota.git"
+  },
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "test": "node --test tests/quota-ledger.test.mjs",
+    "pack": "node scripts/pack.mjs",
+    "build:hud": "bash macos-hud/build.sh",
+    "release": "npm test && npm run pack && npm run build:hud"
+  }
+}

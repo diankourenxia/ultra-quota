@@ -1,0 +1,225 @@
+@font-face {
+  font-family: "Geist";
+  src: url("../assets/fonts/geist.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../assets/fonts/geist-mono.woff2") format("woff2");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Achromatic Ledger — blue-grey ledger face (#f2f4f7) + pure white sheets + single cobalt data hue (#1d5fbf) */
+  --ground: #f2f4f7;
+  --surface: #ffffff;
+  --raised: #eceff4;
+  --active: #e6ebf2;
+  --border: #e2e6ec;
+  --rule: #eef1f5;
+  --control: #cfd5df;
+
+  --text: #0f141a;
+  --ink: #0f141a;
+  --muted: #555e6b;
+  --axis-ink: #555e6b;
+  --faint: #616b78;
+
+  --primary: #141414;
+  --primary-hover: #262a30;
+  --primary-ink: #ffffff;
+
+  --accent: #1d5fbf;
+  --chart-1: #1d5fbf;
+  --chart-2: #555e6b;
+  --chart-3: #0f141a;
+  --chart-muted: #98a2b3;
+  --chart-mark: #0f141a;
+  --chart-span: 0.06;
+  --grid: #e5e8ee;
+
+  --positive: #247b50;
+  --pill-positive-bg: #dcfae5;
+  --pill-positive-ink: #04250e;
+  --negative: #c4242a;
+  --pill-negative-bg: #ffedea;
+  --pill-negative-ink: #831c1e;
+  --warning: #92400e;
+  --pill-warning-bg: #fffbeb;
+  --pill-warning-ink: #92400e;
+  --pill-warning-border: #fde68a;
+  --pill-neutral-bg: #eceff4;
+  --pill-neutral-ink: #38414e;
+
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-chip: 4px;
+
+  --gap: 16px;
+  --pad: 24px;
+  --card-pad: 20px;
+  --control-height: 32px;
+  --row-height: 44px;
+
+  --font: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --fs-title: 24px;
+  --fs-kpi: 30px;
+  --fs-section: 16px;
+  --fs-body: 14px;
+  --fs-small: 12px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-body);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-height);
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.btn-secondary {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--control);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+  padding: 0 8px;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.btn-danger-outline {
+  background: var(--surface);
+  color: var(--negative);
+  border-color: #f3c4c6;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--pill-negative-bg);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-chip);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+}
+
+.pill.is-positive {
+  background: var(--pill-positive-bg);
+  color: var(--pill-positive-ink);
+}
+
+.pill.is-negative {
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+
+.pill.is-warning {
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+  border: 1px solid var(--pill-warning-border);
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}

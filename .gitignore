@@ -1,0 +1,6 @@
+.DS_Store
+.taste-skill/
+node_modules/
+dist/*.zip
+macos-hud/dist/
+docs/LAUNCH_POSTS.md

@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UltraQuota · Google AI Ultra 余量雷达</title>
+    <link rel="icon" type="image/png" href="assets/icons/icon32.png" />
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/dashboard.css" />
+  </head>
+  <body>
+    <header id="topbar" class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <a href="#view=overview" class="wordmark" id="brand-home">
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                <rect x="1" y="1" width="22" height="22" rx="6" fill="#141414" />
+                <path d="M7.8 16.2A6.2 6.2 0 1 1 18 13.4" stroke="#1d5fbf" stroke-width="2.4" stroke-linecap="round" />
+                <path d="M18 13.4A6.2 6.2 0 0 1 16.2 16.2" stroke="#475569" stroke-width="2.4" stroke-linecap="round" />
+                <circle cx="12" cy="12" r="2" fill="#ffffff" />
+                <path d="M12 12L16.3 13.3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </span>
+            <span>UltraQuota</span>
+          </a>
+          <nav class="topnav" aria-label="主导航">
+            <button type="button" class="nav-link is-active" data-view="overview">总览</button>
+            <button type="button" class="nav-link" data-view="studio">
+              <span>调用与队列</span>
+              <span id="nav-studio-badge" class="nav-badge num" hidden>0</span>
+            </button>
+            <button type="button" class="nav-link" data-view="analytics">日/月账单</button>
+            <button type="button" class="nav-link" data-view="settings">设置与备份</button>
+          </nav>
+        </div>
+
+        <div class="topbar-right">
+          <span id="top-freshness" class="freshness num">尚未同步</span>
+          <button id="top-sync-btn" type="button" class="btn-primary">一键同步</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="canvas">
+      <div id="demo-notice" class="demo-notice" hidden>
+        <span>当前为离线演示快照（基于真实 Google AI Ultra 量级）；将 extension 目录加载到 Chrome 扩展后，点「一键同步」即可读取你的真实账号余量。</span>
+      </div>
+
+      <div id="billing-alert" class="billing-alert" hidden role="alert">
+        <span id="billing-alert-text"></span>
+        <div class="billing-alert-actions">
+          <button id="billing-stop-colab" type="button" class="btn-danger-outline">一键关机停表</button>
+          <button id="billing-open-colab" type="button" class="btn-secondary">打开 Colab</button>
+        </div>
+      </div>
+
+      <div id="sync-feedback" class="sync-feedback" hidden aria-live="polite"></div>
+
+      <!-- VIEW 1: OVERVIEW -->
+      <section id="view-overview" class="view">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Google AI 账户余量总览</h1>
+            <p id="overview-finding" class="page-finding">正在读取本地配额账本...</p>
+          </div>
+          <div class="header-actions">
+            <button id="ov-open-add-pool" type="button" class="btn-secondary">新增自定义池</button>
+            <button id="ov-export-csv" type="button" class="btn-secondary">导出 CSV</button>
+          </div>
+        </div>
+
+        <!-- Inline Add Custom Pool Drawer -->
+        <section id="new-pool-drawer" class="panel drawer-panel" hidden>
+          <div class="panel-head">
+            <h2 class="panel-title">新增自定义配额池（支持 Claude / OpenAI / 火山 / Midjourney 等）</h2>
+            <button id="new-pool-close" type="button" class="btn-ghost">关闭</button>
+          </div>
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="np-name">配额池名称</label>
+              <input id="np-name" placeholder="例如：OpenRouter API 余额" />
+            </div>
+            <div class="field">
+              <label for="np-unit">单位</label>
+              <input id="np-unit" value="USD" placeholder="USD / 积分 / 次" />
+            </div>
+            <div class="field">
+              <label for="np-balance">当前总余量（可留空）</label>
+              <input id="np-balance" type="number" step="any" placeholder="例如：50" />
+            </div>
+          </div>
+          <div class="form-grid-3 form-row-gap">
+            <div class="field">
+              <label for="np-daily">每日预算限额</label>
+              <input id="np-daily" type="number" step="any" value="5" />
+            </div>
+            <div class="field">
+              <label for="np-monthly">每月预算限额</label>
+              <input id="np-monthly" type="number" step="any" value="50" />
+            </div>
+            <div class="field">
+              <label for="np-account">关联账号标注（可选）</label>
+              <input id="np-account" placeholder="例如：personal@gmail.com" />
+            </div>
+          </div>
+          <div class="form-actions">
+            <button id="np-submit" type="button" class="btn-primary">创建配额池</button>
+            <span id="np-msg" class="form-msg"></span>
+          </div>
+        </section>
+
+        <div class="overview-grid">
+          <!-- Left 306px pinned accounts ledger -->
+          <aside class="panel accounts-card" aria-label="账户资源账本">
+            <div class="accounts-head">
+              <h2>账户资源账本</h2>
+              <span id="acc-count" class="panel-sub num">0 项</span>
+            </div>
+
+            <div id="account-filter-row" class="account-filter-row" hidden></div>
+
+            <div id="account-tree" class="account-tree"></div>
+
+            <div class="quick-sync-foot">
+              <span class="quick-sync-label">单项静默查询</span>
+              <div class="quick-sync-grid">
+                <button type="button" class="btn-secondary" data-sync-source="quota_colab">查 Colab</button>
+                <button type="button" class="btn-secondary" data-sync-source="quota_flow">查 Flow</button>
+                <button type="button" class="btn-secondary" data-sync-source="quota_drive">查 Drive</button>
+                <button type="button" class="btn-secondary" data-sync-source="quota_aistudio">查 AI Studio</button>
+              </div>
+            </div>
+
+            <div class="guard-summary">
+              <div class="guard-row">
+                <span class="guard-label">定时同步</span>
+                <span id="guard-autosync" class="guard-val num">关闭</span>
+              </div>
+              <div class="guard-row">
+                <span class="guard-label">Colab 计费防忘关</span>
+                <span id="guard-colab-notify" class="guard-val">已开启</span>
+              </div>
+              <div class="guard-row">
+                <span class="guard-label">数据存储与权限</span>
+                <span class="guard-val">纯本地 · 仅 4 域名</span>
+              </div>
+              <button id="ov-goto-settings" type="button" class="inline-link-btn guard-link">调整定时与告警设置</button>
+            </div>
+          </aside>
+
+          <!-- Right 782px workspace -->
+          <div class="workspace-col">
+            <!-- Headline & Budget Plan Card -->
+            <section class="panel" aria-label="当前配额详情">
+              <div class="headline-top">
+                <div>
+                  <h2 id="hl-title" class="panel-title">Colab 算力点</h2>
+                  <div id="hl-meta" class="headline-meta-row"></div>
+                </div>
+                <div class="headline-actions">
+                  <button id="hl-refresh-one" type="button" class="btn-secondary">刷新此项</button>
+                  <button id="hl-open-origin" type="button" class="btn-secondary">打开官方页</button>
+                </div>
+              </div>
+
+              <div class="headline-metrics">
+                <div class="metric-cell">
+                  <span class="metric-label">账户当前真实余量</span>
+                  <div id="hl-balance" class="metric-lead num">-</div>
+                  <span id="hl-balance-sub" class="metric-sub">尚未同步</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-label">今日剩余（<span id="hl-today-date" class="num">--</span>）</span>
+                  <div id="hl-today-rem" class="metric-val num">-</div>
+                  <span id="hl-today-sub" class="metric-sub">已用 0</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-label">本月剩余（<span id="hl-month-date" class="num">--</span>）</span>
+                  <div id="hl-month-rem" class="metric-val num">-</div>
+                  <span id="hl-month-sub" class="metric-sub">已用 0</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-label">预计续航</span>
+                  <div id="hl-runway" class="metric-val num">-</div>
+                  <span id="hl-avg7" class="metric-sub">近 7 日日均 0</span>
+                </div>
+              </div>
+
+              <div class="plan-block">
+                <div id="plan-chart-host" class="plan-chart-host"></div>
+              </div>
+            </section>
+
+            <!-- Inline quick record drawer (opened from feed card header) -->
+            <section id="quick-record-drawer" class="panel" hidden>
+              <div class="panel-head">
+                <h2 class="panel-title">快捷记账 / 校准余量（<span id="qr-pool-name"></span>）</h2>
+                <button id="qr-close" type="button" class="btn-ghost">关闭</button>
+              </div>
+              <div class="form-grid-3">
+                <div class="field">
+                  <label for="qr-kind">操作类型</label>
+                  <select id="qr-kind">
+                    <option value="calibrate">校准当前实际余量</option>
+                    <option value="usage">手动记录消耗</option>
+                    <option value="topup">记录充值 / 月度到账</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label id="qr-val-label" for="qr-val">当前实际总余量</label>
+                  <input id="qr-val" type="number" step="any" placeholder="输入数值" />
+                </div>
+                <div class="field">
+                  <label for="qr-note">备注（可选）</label>
+                  <input id="qr-note" maxlength="120" placeholder="例如：外部运行补记" />
+                </div>
+              </div>
+              <label id="qr-diff-row" class="check-row">
+                <input id="qr-record-diff" type="checkbox" checked />
+                <span>校准变少时自动将差额补记为今日消耗</span>
+              </label>
+              <div class="form-actions">
+                <button id="qr-submit" type="button" class="btn-primary">保存记录</button>
+                <span id="qr-msg" class="form-msg"></span>
+              </div>
+            </section>
+
+            <!-- Balanced 2-Column Row: 7-Day Burn Chart + Recent Ledger Events -->
+            <div class="two-col-row">
+              <section class="panel chart-card" aria-label="近 7 日消耗趋势">
+                <div class="panel-head">
+                  <h2 class="panel-title">近 7 日消耗趋势</h2>
+                  <span id="chart-caption" class="panel-sub num"></span>
+                </div>
+                <div id="bar-chart-host" class="bar-chart-host"></div>
+                <div class="card-footer-row">
+                  <span id="chart-sum7" class="num">近 7 日累计 0</span>
+                  <span id="chart-peak7" class="num">峰值 0</span>
+                </div>
+              </section>
+
+              <section class="panel feed-card" aria-label="近期变动流水">
+                <div class="panel-head">
+                  <h2 class="panel-title">近期变动流水</h2>
+                  <button id="ov-open-record" type="button" class="btn-secondary">记账 / 校准</button>
+                </div>
+                <ul id="recent-feed" class="feed-list"></ul>
+                <div class="card-footer-row">
+                  <span id="feed-total-label" class="num">共 0 条记录</span>
+                  <button id="ov-goto-analytics" type="button" class="inline-link-btn">查看完整日/月账单</button>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 1.5: COMPUTE STUDIO & TASK QUEUE -->
+      <section id="view-studio" class="view" hidden>
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">算力调用与任务队列</h1>
+            <p id="studio-finding" class="page-finding">Colab 一键启停与 ComfyUI FastH3 / Google Flow 排队出片，完成后自动将消耗写入日/月账本。</p>
+          </div>
+          <div class="header-actions">
+            <button id="st-refresh-status" type="button" class="btn-secondary">检测 Colab 状态</button>
+            <button id="st-goto-analytics" type="button" class="btn-secondary">查看用量账单</button>
+          </div>
+        </div>
+
+        <!-- Colab Runtime & ComfyUI Tunnel Control Strip -->
+        <section class="panel colab-strip" aria-label="Colab 运行时与 ComfyUI 隧道控制">
+          <div class="colab-strip-top">
+            <div class="colab-status-group">
+              <span id="st-colab-pill" class="pill is-neutral">未连接</span>
+              <span id="st-colab-status" class="colab-status-text">已断开运行时（0 会话 · 已停表）</span>
+            </div>
+            <div class="colab-actions-row">
+              <button id="st-grant-perm" type="button" class="btn-secondary" hidden>授权隧道域名</button>
+              <button id="st-check-comfy" type="button" class="btn-secondary">检测隧道</button>
+              <button id="st-colab-start" type="button" class="btn-primary">开机并抓隧道</button>
+              <button id="st-colab-stop" type="button" class="btn-danger-outline">一键关机停表</button>
+            </div>
+          </div>
+          <div class="colab-strip-bottom">
+            <div class="field colab-url-field">
+              <label for="st-comfy-url">ComfyUI 隧道或本机地址（仅按需授权 trycloudflare / ngrok / 127.0.0.1）</label>
+              <input id="st-comfy-url" placeholder="点击「开机并抓隧道」自动填入，或手动粘贴 https://xxx.trycloudflare.com" />
+            </div>
+            <div class="field colab-gpu-field">
+              <label for="st-gpu-profile">估算 GPU 费率</label>
+              <select id="st-gpu-profile">
+                <option value="L4">L4 · 2.0 CU/h</option>
+                <option value="A100">A100 · 11.8 CU/h</option>
+                <option value="T4">T4 · 1.96 CU/h</option>
+              </select>
+            </div>
+            <label class="check-row colab-autostop-check">
+              <input id="st-autostop" type="checkbox" />
+              <span>队列清空后自动关机停表</span>
+            </label>
+          </div>
+          <div id="st-colab-msg" class="form-msg"></div>
+        </section>
+
+        <div class="studio-grid">
+          <!-- Left: Task Composer -->
+          <section class="panel composer-card" aria-label="新建调用任务">
+            <div class="panel-head">
+              <h2 class="panel-title">新建生成任务</h2>
+              <div class="segmented" role="tablist" aria-label="调用引擎">
+                <button type="button" class="is-active" data-runner="comfy_h3">Colab FastH3</button>
+                <button type="button" data-runner="google_flow">Google Flow</button>
+              </div>
+            </div>
+
+            <div id="composer-h3" class="composer-section">
+              <div class="field">
+                <label for="st-h3-preset">快捷提示词模板</label>
+                <select id="st-h3-preset">
+                  <option value="">自定义提示词...</option>
+                </select>
+              </div>
+
+              <div class="studio-h3-row">
+                <div class="field">
+                  <label for="st-h3-mode">工作流模式</label>
+                  <select id="st-h3-mode">
+                    <option value="omniref">OmniRef 多图</option>
+                    <option value="fl2va">FL2VA 首尾帧</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="st-h3-ratio">画幅比例</label>
+                  <select id="st-h3-ratio">
+                    <option value="9:16 (Vertical)">9:16 竖屏</option>
+                    <option value="16:9 (Landscape)">16:9 横屏</option>
+                    <option value="1:1 (Square)">1:1 方图</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="st-h3-duration">成片时长</label>
+                  <select id="st-h3-duration">
+                    <option value="5">5 秒</option>
+                    <option value="8">8 秒</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>本地参考图（存于扩展本地 IndexedDB，提交时直传 ComfyUI）</label>
+                <div id="st-ref-drop" class="ref-dropzone" role="button" tabindex="0">
+                  <span>点击选择或拖拽参考图（支持 PNG / JPG / WebP，最多 6 张）</span>
+                  <input id="st-ref-input" type="file" accept="image/*" multiple hidden />
+                </div>
+                <div id="st-ref-list" class="ref-chip-list"></div>
+              </div>
+            </div>
+
+            <div id="composer-flow" class="composer-section" hidden>
+              <div class="field">
+                <label for="st-flow-url">Flow 项目页地址（可选）</label>
+                <input id="st-flow-url" placeholder="留空则优先复用已打开的 flow.google.com/project/... 标签页" />
+              </div>
+              <div class="flow-hint-box">
+                提交时将自动复用当前 Chrome 已登录的 Google Flow 页面模型与比例配置；生成结束后自动二次对账积分余额，把真实扣除的积分记入当日与当月账本。
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="st-job-label">任务标题（可选）</label>
+              <input id="st-job-label" maxlength="60" placeholder="例如：ep01 镜头 03 角色转身" />
+            </div>
+
+            <div class="field">
+              <label for="st-job-prompt">生成提示词</label>
+              <textarea id="st-job-prompt" rows="5" placeholder="输入视频生成提示词，可连续加入多条，扩展按通道顺序排队执行..."></textarea>
+            </div>
+
+            <div class="form-actions form-actions-tight">
+              <button id="st-enqueue-btn" type="button" class="btn-primary">加入执行队列</button>
+              <span id="st-enqueue-msg" class="form-msg"></span>
+            </div>
+          </section>
+
+          <!-- Right: Live Queue & Auto Usage Attribution -->
+          <section class="panel queue-card" aria-label="任务队列与自动用量记录">
+            <div class="queue-kpis">
+              <div class="metric-cell">
+                <span class="metric-label">运行中</span>
+                <div id="q-kpi-running" class="metric-val num">0</div>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">排队等待</span>
+                <div id="q-kpi-queued" class="metric-val num">0</div>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">今日已完成</span>
+                <div id="q-kpi-today" class="metric-val num">0</div>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-label">队列累计计账</span>
+                <div id="q-kpi-usage" class="metric-val num">0</div>
+              </div>
+            </div>
+
+            <div class="toolbar-row queue-toolbar">
+              <div class="segmented" role="tablist" aria-label="筛选任务">
+                <button type="button" class="is-active" data-job-filter="all">全部</button>
+                <button type="button" data-job-filter="active">进行中</button>
+                <button type="button" data-job-filter="completed">已完成</button>
+                <button type="button" data-job-filter="error">失败</button>
+              </div>
+              <button id="st-clear-finished" type="button" class="btn-ghost">清理已结束</button>
+            </div>
+
+            <div id="st-job-list" class="job-list"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- VIEW 2: ANALYTICS / DAILY & MONTHLY LEDGER -->
+      <section id="view-analytics" class="view" hidden>
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">每日与每月余量账单</h1>
+            <p id="analytics-finding" class="page-finding">按日与按月对账各账号配额消耗、预算余量与历史流水。</p>
+          </div>
+          <div class="header-actions">
+            <button id="an-export-csv" type="button" class="btn-secondary">导出当前表 CSV</button>
+          </div>
+        </div>
+
+        <section class="panel">
+          <div id="an-pool-pills" class="pool-pills-row"></div>
+
+          <div class="toolbar-row">
+            <div class="segmented" role="tablist" aria-label="统计周期">
+              <button type="button" class="is-active" data-period="daily">按日统计（近 30 天）</button>
+              <button type="button" data-period="monthly">按月汇总（近 12 个月）</button>
+              <button type="button" data-period="events">全部流水明细</button>
+            </div>
+            <span id="an-table-summary" class="panel-sub num"></span>
+          </div>
+
+          <div class="table-scroll">
+            <table id="table-daily" class="ledger-table">
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  <th class="num">已消耗</th>
+                  <th class="num">日配额</th>
+                  <th class="num">当日剩余</th>
+                  <th class="num">使用率</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-daily"></tbody>
+            </table>
+
+            <table id="table-monthly" class="ledger-table" hidden>
+              <thead>
+                <tr>
+                  <th>月份</th>
+                  <th class="num">累计消耗</th>
+                  <th class="num">月配额</th>
+                  <th class="num">当月剩余</th>
+                  <th class="num">使用率</th>
+                  <th class="num">活跃天数</th>
+                  <th class="num">活跃日均</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-monthly"></tbody>
+            </table>
+
+            <table id="table-events" class="ledger-table" hidden>
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>类型</th>
+                  <th class="num">变动数量</th>
+                  <th>来源</th>
+                  <th>备注</th>
+                  <th class="num">操作</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-events"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="two-col-row analytics-forms">
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">配额预算参数（<span id="an-edit-pool-name"></span>）</h2>
+            </div>
+            <div class="form-grid-3">
+              <div class="field">
+                <label for="ep-daily">每日限额 / 预算</label>
+                <input id="ep-daily" type="number" step="any" min="0" />
+              </div>
+              <div class="field">
+                <label for="ep-monthly">每月限额 / 预算</label>
+                <input id="ep-monthly" type="number" step="any" min="0" />
+              </div>
+              <div class="field">
+                <label for="ep-balance">账户总余量</label>
+                <input id="ep-balance" type="number" step="any" placeholder="留空表示不限" />
+              </div>
+            </div>
+            <div class="form-actions">
+              <button id="ep-save" type="button" class="btn-primary">保存预算参数</button>
+              <button id="ep-delete" type="button" class="btn-danger-outline" hidden>删除此自定义池</button>
+              <span id="ep-msg" class="form-msg"></span>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">手动记账 / 余量校准</h2>
+            </div>
+            <div class="form-grid-3">
+              <div class="field">
+                <label for="an-qr-kind">类型</label>
+                <select id="an-qr-kind">
+                  <option value="calibrate">校准实际余量</option>
+                  <option value="usage">手动记消耗</option>
+                  <option value="topup">充值 / 到账</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="an-qr-val">数值</label>
+                <input id="an-qr-val" type="number" step="any" placeholder="输入数值" />
+              </div>
+              <div class="field">
+                <label for="an-qr-note">备注</label>
+                <input id="an-qr-note" maxlength="120" placeholder="可选备注" />
+              </div>
+            </div>
+            <div class="form-actions">
+              <button id="an-qr-submit" type="button" class="btn-primary">提交记账</button>
+              <span id="an-qr-msg" class="form-msg"></span>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- VIEW 3: SETTINGS & BACKUP -->
+      <section id="view-settings" class="view" hidden>
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">同步、告警与数据备份</h1>
+            <p class="page-finding">所有同步与账本计算均在本地浏览器内完成，不上传任何账号信息。</p>
+          </div>
+        </div>
+
+        <div class="settings-stack">
+          <div class="settings-section">
+            <div class="settings-label-col">
+              <h2>定时静默同步</h2>
+              <p>使用 Chrome 原生 Alarms 在后台按设定频率静默查询已登录账号余量，自动对账每日与每月消耗。</p>
+            </div>
+            <div class="settings-panel">
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="set-interval">后台自动同步频率</label>
+                  <select id="set-interval">
+                    <option value="0">关闭（仅手动点击同步）</option>
+                    <option value="30">每 30 分钟同步一次</option>
+                    <option value="120">每 2 小时同步一次</option>
+                    <option value="360">每 6 小时同步一次</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="set-colab-url">默认 Colab 笔记本地址（可选）</label>
+                  <input id="set-colab-url" placeholder="留空则优先复用当前已打开的 Colab 标签页" />
+                </div>
+              </div>
+              <div class="form-actions form-actions-tight">
+                <button id="set-save-sync" type="button" class="btn-primary">保存同步设置</button>
+                <span id="set-sync-msg" class="form-msg"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-label-col">
+              <h2>计费防忘关与超预算提醒</h2>
+              <p>当 Colab 检测到仍有活跃 GPU 会话在计费，或任意配额池超出日/月预算时，通过扩展角标与桌面通知及时提醒。</p>
+            </div>
+            <div class="settings-panel">
+              <div class="switch-row">
+                <div>
+                  <div class="switch-title">
+                    <span>Colab 活跃会话防忘关通知</span>
+                    <span id="badge-notify-colab" class="pill is-positive">已开启</span>
+                  </div>
+                  <div class="switch-desc">检测到有效会话大于 0 时，扩展图标显示红色数字角标并推送桌面通知，点击通知直达 Colab 页面关机。</div>
+                </div>
+                <label class="toggle" aria-label="Colab 活跃会话防忘关通知">
+                  <input id="set-notify-colab" type="checkbox" checked />
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+
+              <div class="switch-row">
+                <div>
+                  <div class="switch-title">
+                    <span>日 / 月超预算角标提醒</span>
+                    <span id="badge-notify-budget" class="pill is-positive">已开启</span>
+                  </div>
+                  <div class="switch-desc">任意配额池超出每日或每月预算时，扩展图标显示警示角标。</div>
+                </div>
+                <label class="toggle" aria-label="日/月超预算角标提醒">
+                  <input id="set-notify-budget" type="checkbox" checked />
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+
+              <div class="preview-notice-box">
+                <strong>通知样式预览 · UltraQuota</strong>
+                <span>Colab 正在计费：账号检测到 1 个有效会话运行中（约 2.0 CU/小时），不用请及时断开运行时。</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-label-col">
+              <h2>隐私边界与本地备份</h2>
+              <p>所有账本数据保存在本地 chrome.storage.local，可随时导出 JSON 备份迁移到其他设备。</p>
+            </div>
+            <div class="settings-panel">
+              <ul class="privacy-list">
+                <li>最小默认主机权限：安装时仅申请 colab.research.google.com、flow.google.com、drive.google.com、aistudio.google.com 四个域名。</li>
+                <li>按需动态授权：仅在用户主动连接 ComfyUI 隧道时，通过 optional_host_permissions 按需申请 trycloudflare.com / ngrok-free.app / 本机端口访问权限。</li>
+                <li>零敏感凭据与零云端：不申请 cookies、debugger 或全站权限，所有代码、字体与参考图缓存纯本地运行。</li>
+              </ul>
+              <div class="form-actions form-actions-tight">
+                <button id="set-export-json" type="button" class="btn-secondary">导出 JSON 备份</button>
+                <button id="set-import-json-btn" type="button" class="btn-secondary">导入 JSON 恢复</button>
+                <input id="set-import-file" type="file" accept="application/json,.json" hidden />
+                <span id="set-backup-msg" class="form-msg"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="shared/charts.js"></script>
+    <script type="module" src="dashboard.js"></script>
+  </body>
+</html>

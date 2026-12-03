@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UltraQuota</title>
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/popup.css" />
+  </head>
+  <body>
+    <div class="pop-shell">
+      <header class="pop-head">
+        <div class="pop-brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <rect x="1" y="1" width="22" height="22" rx="6" fill="#141414" />
+              <path d="M7.8 16.2A6.2 6.2 0 1 1 18 13.4" stroke="#1d5fbf" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M18 13.4A6.2 6.2 0 0 1 16.2 16.2" stroke="#475569" stroke-width="2.4" stroke-linecap="round" />
+              <circle cx="12" cy="12" r="2" fill="#ffffff" />
+              <path d="M12 12L16.3 13.3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </span>
+          <div class="pop-brand-text">
+            <h1 class="pop-title">UltraQuota</h1>
+            <span id="pop-account" class="pop-account">未同步账号</span>
+          </div>
+        </div>
+        <button id="pop-open-dashboard" type="button" class="btn-secondary">完整看板</button>
+      </header>
+
+      <div id="pop-alert" class="pop-alert" hidden role="alert">
+        <span id="pop-alert-text"></span>
+        <button id="pop-open-colab" type="button" class="btn-danger-outline">一键停表</button>
+      </div>
+
+      <section id="pop-ledger" class="pop-ledger" aria-label="实时账号余量"></section>
+
+      <div class="pop-studio-bar">
+        <div class="pop-studio-info">
+          <span class="pop-studio-label">调用队列</span>
+          <span id="pop-studio-summary" class="pop-studio-val num">空闲</span>
+        </div>
+        <div class="pop-studio-actions">
+          <button id="pop-open-studio" type="button" class="btn-secondary">打开调度台</button>
+        </div>
+      </div>
+
+      <div id="pop-status" class="pop-status" aria-live="polite"></div>
+
+      <footer class="pop-foot">
+        <button id="pop-sync-btn" type="button" class="btn-primary pop-sync-btn">一键同步 4 项余量</button>
+        <span id="pop-freshness" class="pop-freshness num">尚未同步</span>
+      </footer>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
