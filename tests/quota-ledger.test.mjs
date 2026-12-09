@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   QUOTA_SOURCES,
   defaultQuotaState,
+  normalizeQuotaState,
   applyQuotaProbe,
   recordManualEvent,
   recordTaskUsage,
@@ -312,12 +313,12 @@ test("ComfyUI workflow builder, optional origin whitelist, dual-lane task queue,
   const demoRep = computeQuotaReport(buildDemoQuotaState(now), now);
   const freeImg = demoRep.pools.find((p) => p.pool.id === "flow_free_images");
   assert.equal(freeImg.today.used, 12);
-  assert.equal(freeImg.today.signedRemaining, 988);
+  assert.equal(freeImg.today.signedRemaining, 888);
   const advice = computeQuotaAdvice(demoRep, buildDemoTaskState(now), now);
   assert.equal(advice.items.length, 3);
   assert.match(advice.items[0].title, /Flow 剩 24,109 积分/);
   assert.equal(advice.items[0].actionType, "open_studio_flow");
-  assert.match(advice.items[1].title, /今日免费生图余 988 \/ 1,000 张/);
+  assert.match(advice.items[1].title, /今日免费生图余 888 \/ 900 张（Nano Banana 3）/);
   assert.equal(advice.items[1].actionType, "open_studio_flow_image");
   assert.match(advice.items[2].title, /L4 约可跑 1,734h/);
 
@@ -375,7 +376,7 @@ test("passive Flow free image auto-tracking and grid media-ID reconciliation pre
   ));
   rep = computeQuotaReport(state, day1 + 90_000);
   assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.used, 4);
-  assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.signedRemaining, 996);
+  assert.equal(rep.pools.find((p) => p.pool.id === "flow_free_images").today.signedRemaining, 896);
 
   // 4. Repeating the same probe with identical IDs adds 0
   ({ state } = applyQuotaProbe(
@@ -457,4 +458,22 @@ test("live GCP Billing Credits sync tracks Vertex AI / AI Studio real USD spend 
   assert.equal(gcp.month.used, 0.41);
   assert.equal(gcp.pool.meta.originalCreditsUsd, 100);
   assert.equal(gcp.pool.meta.creditEndDate, "November 30, 2027");
+});
+
+test("normalizeQuotaState auto-migrates legacy Flow Nano Banana 2.1 pool to Nano Banana 3", () => {
+  const now = new Date("2026-12-09T14:00:00+08:00").getTime();
+  const legacy = defaultQuotaState(now);
+  const flowImg = legacy.pools.find((p) => p.id === "flow_free_images");
+  flowImg.name = "Flow 每日免费生图";
+  flowImg.dailyLimit = 1000;
+  flowImg.monthlyLimit = 30000;
+  flowImg.meta = { zeroCredit: true, model: "Nano Banana 2.1", resetCycle: "daily" };
+
+  const migrated = normalizeQuotaState(legacy);
+  const pool = migrated.pools.find((p) => p.id === "flow_free_images");
+  assert.equal(pool.name, "Flow 免费生图 · NB3");
+  assert.equal(pool.dailyLimit, 900);
+  assert.equal(pool.monthlyLimit, 27000);
+  assert.equal(pool.meta.model, "Nano Banana 3");
+  assert.equal(pool.meta.breakdown, "1K 600 + 2K 300");
 });

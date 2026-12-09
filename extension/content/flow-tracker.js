@@ -38,11 +38,14 @@
     let model = "";
     const modelMatch = raw.match(/(Nano Banana(?:\s+[0-9A-Za-z.]+){0,2}|Imagen\s*[0-9A-Za-z.]*|Omni\s*[0-9.]+(?:\s+\w+)?|Veo\s*[0-9.]+(?:\s+\w+)?)/i);
     if (modelMatch) model = modelMatch[1].trim();
+    const resMatch = raw.match(/\b(1K|2K|4K|8K)\b/i);
+    const resolution = resMatch ? resMatch[1].toUpperCase() : "";
 
     return {
       mediaType: isVideo ? "video" : isImage ? "image" : "unknown",
       count,
       model,
+      resolution,
       settingsText: raw.slice(0, 120),
     };
   }
@@ -79,6 +82,7 @@
             mediaType: info.mediaType,
             count: info.count,
             model: info.model,
+            resolution: info.resolution,
             settingsText: info.settingsText,
             promptSnippet: readPromptSnippet(),
             accountEmail: readVisibleEmail(),

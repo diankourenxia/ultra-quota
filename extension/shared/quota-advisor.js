@@ -121,18 +121,18 @@ export function computeQuotaAdvice(report, tasks = null, nowMs = Date.now()) {
     }
   }
 
-  // 2.5 Daily free image generation allowance (Flow 0-credit Nano Banana 2.1)
+  // 2.5 Daily free image generation allowance (Flow 0-credit Nano Banana 3)
   if (freeImgPool && freeImgPool.today.limit > 0) {
     const imgRem = Math.max(0, Number(freeImgPool.today.signedRemaining ?? freeImgPool.today.limit));
     const imgLim = Number(freeImgPool.today.limit);
-    const model = freeImgPool.pool.meta?.model || "Nano Banana 2.1";
+    const model = freeImgPool.pool.meta?.model || "Nano Banana 3";
     const over = freeImgPool.today.overBudget;
     items.push({
       id: "flow_free_images_daily",
       severity: over ? "warn" : "tip",
       tag: "0 积分免费图",
       title: `今日免费生图余 ${fmtNum(imgRem)} / ${fmtNum(imgLim)} 张（${model}）`,
-      detail: "Google AI Ultra 每日刷新免费生图额度且 0 积分；角色定妆图和场景底图建议先免费出图，再喂给 FastH3 转视频。",
+      detail: "Nano Banana 3 原生 1K 600 张 + 2K 300 张/日均 0 积分（另享 8K 超分 50 次/日、Image Extract 拆层 120 次/日及 2.1 池 1,000 张/日）。",
       actionLabel: "去免费生图",
       actionType: "open_studio_flow_image",
     });
@@ -222,11 +222,11 @@ export function computeQuotaAdvice(report, tasks = null, nowMs = Date.now()) {
     flowBal > 0 && (parseResetDaysLeft(flowPool?.pool?.meta?.resetAt, nowMs) || 30) <= 30
       ? {
           runner: "google_flow",
-          summary: `出底图优先用 Flow 0 积分免费生图（今日余 ${fmtNum(Math.max(0, freeImgPool?.today?.signedRemaining ?? 1000))} 张）；短镜消耗月底重置的 Flow 积分，多图角色一致切 Colab FastH3。`,
+          summary: `出底图优先用 Flow Nano Banana 3 免费生图（今日余 ${fmtNum(Math.max(0, freeImgPool?.today?.signedRemaining ?? 900))} 张）；短镜消耗月底重置的 Flow 积分，多图角色一致切 Colab FastH3。`,
         }
       : {
           runner: "comfy_h3",
-          summary: "出底图先用 Flow 0 积分免费生图，多图角色一致视频选 Colab FastH3（勾选跑完自动停表），单镜创意视频切 Google Flow。",
+          summary: "出底图先用 Flow Nano Banana 3 0 积分免费生图，多图角色一致视频选 Colab FastH3（勾选跑完自动停表），单镜创意视频切 Google Flow。",
         };
 
   return {

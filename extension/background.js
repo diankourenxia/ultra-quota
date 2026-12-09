@@ -1288,7 +1288,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
         if (mediaType === "image") {
           const count = Math.min(8, Math.max(1, Number(payload.count) || 1));
-          const modelLabel = String(payload.model || "Nano Banana 2.1").trim();
+          const modelLabel = String(payload.model || "Nano Banana 3").trim();
+          const resLabel = String(payload.resolution || "").trim();
+          const modelDisplay = resLabel ? `${modelLabel} ${resLabel}` : modelLabel;
           const promptPart = String(payload.promptSnippet || "").trim();
           let qState = await loadState();
           const freePool = qState.pools.find((p) => p.id === "flow_free_images");
@@ -1303,7 +1305,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
               amount: count,
               source: "flow_auto_track",
               adjustBalance: false,
-              note: `Flow 网页自动监听：${modelLabel} x${count}（0 积分）${promptPart ? ` · ${promptPart.slice(0, 42)}` : ""}`,
+              note: `Flow 网页自动监听：${modelDisplay} x${count}（0 积分）${promptPart ? ` · ${promptPart.slice(0, 42)}` : ""}`,
             },
             now,
           );

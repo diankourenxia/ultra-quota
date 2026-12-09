@@ -613,19 +613,19 @@ final class QuotaStore: ObservableObject {
             let synth = PoolReport(
                 pool: QuotaPool(
                     id: "flow_free_images",
-                    name: "Flow 每日免费生图",
+                    name: "Flow 免费生图 · NB3",
                     unit: "张",
                     builtin: true,
                     syncSource: "",
                     account: flow.pool.account,
                     balance: nil,
-                    dailyLimit: 1000,
-                    monthlyLimit: 30000,
+                    dailyLimit: 900,
+                    monthlyLimit: 27000,
                     lastSyncedAt: flow.pool.lastSyncedAt,
-                    meta: PoolMeta(plan: nil, burnRatePerHour: nil, activeSessions: nil, resetAt: nil, usedGb: nil, totalGb: nil, tierCapUsd: nil, billingAccountId: nil, model: "Nano Banana 2.1", zeroCredit: true)
+                    meta: PoolMeta(plan: nil, burnRatePerHour: nil, activeSessions: nil, resetAt: nil, usedGb: nil, totalGb: nil, tierCapUsd: nil, billingAccountId: nil, model: "Nano Banana 3", zeroCredit: true)
                 ),
-                today: PeriodStats(dateKey: report?.todayKey, monthKey: nil, used: 0, topup: 0, limit: 1000, remaining: 1000, signedRemaining: 1000, percentUsed: 0, overBudget: false, daysRemaining: nil, avgDailyUsed: nil),
-                month: PeriodStats(dateKey: nil, monthKey: report?.monthKey, used: 0, topup: 0, limit: 30000, remaining: 30000, signedRemaining: 30000, percentUsed: 0, overBudget: false, daysRemaining: nil, avgDailyUsed: nil),
+                today: PeriodStats(dateKey: report?.todayKey, monthKey: nil, used: 0, topup: 0, limit: 900, remaining: 900, signedRemaining: 900, percentUsed: 0, overBudget: false, daysRemaining: nil, avgDailyUsed: nil),
+                month: PeriodStats(dateKey: nil, monthKey: report?.monthKey, used: 0, topup: 0, limit: 27000, remaining: 27000, signedRemaining: 27000, percentUsed: 0, overBudget: false, daysRemaining: nil, avgDailyUsed: nil),
                 account: AccountSummary(balance: nil, avg7Daily: 0, estimatedDaysLeft: nil),
                 dailyChart7: [],
                 dailyRows: [],
@@ -1310,6 +1310,9 @@ enum QuotaFmt {
         if item.pool.syncSource == "quota_aistudio" && item.pool.name == "AI Studio 赠金" {
             return "Vertex / AI Studio 赠金"
         }
+        if item.pool.id == "flow_free_images" && item.pool.name == "Flow 每日免费生图" {
+            return "Flow 免费生图 · NB3"
+        }
         return item.pool.name
     }
 
@@ -1400,8 +1403,9 @@ enum QuotaFmt {
             return parts.joined(separator: " · ")
         default:
             if item.pool.id == "flow_free_images" {
-                let model = meta?.model ?? "Nano Banana 2.1"
-                return "0 积分 · \(model) · 今日已用 \(num(item.today.used)) \(item.pool.unit)"
+                let rawModel = meta?.model ?? "Nano Banana 3"
+                let model = rawModel == "Nano Banana 2.1" ? "Nano Banana 3" : rawModel
+                return "0 积分 · \(model) (1K 600+2K 300) · 今日已用 \(num(item.today.used)) \(item.pool.unit)"
             }
             return item.today.limit > 0
                 ? "今日余 \(num(item.today.signedRemaining)) / \(num(item.today.limit)) \(item.pool.unit)"

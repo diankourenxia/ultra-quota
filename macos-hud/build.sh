@@ -10,6 +10,7 @@ if [ -z "${SIGN_ID:-}" ]; then
 fi
 APP_DIR="$ROOT/dist/${APP_NAME}.app"
 SRC_ICON="$ROOT/../extension/assets/icons/icon128.png"
+APP_VERSION="$(node -p "require('$ROOT/../package.json').version" 2>/dev/null || echo '1.4.0')"
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
@@ -61,9 +62,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.2.1</string>
+  <string>${APP_VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>4</string>
+  <string>7</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>

@@ -356,7 +356,7 @@ function poolSubline(item) {
     return meta.resetAt ? `重置 ${meta.resetAt}` : "Google Flow 积分";
   }
   if (pool.id === "flow_free_images") {
-    return `0 积分 · ${meta.model || "Nano Banana 2.1"} · 今日已用 ${fmtNum(item.today.used)}`;
+    return `0 积分 · ${meta.model || "Nano Banana 3"} (1K 600+2K 300) · 今日已用 ${fmtNum(item.today.used)}`;
   }
   if (pool.syncSource === "quota_drive") {
     if (meta.usedGb !== undefined && meta.totalGb !== undefined) {
@@ -668,8 +668,8 @@ function renderHeadlineAndCharts(active, report) {
     addMeta(`· 已用 ${fmtNum(meta.usedGb)} GB / 总容量 ${fmtCapacity(meta.totalGb)}`);
   } else if (p.id === "flow_free_images") {
     addMeta(`· 0 积分免费生图`);
-    addMeta(`· ${meta.model || "Nano Banana 2.1"}`);
-    addMeta("· 每日重置（上限可在日/月账单页自定义）");
+    addMeta(`· ${meta.model || "Nano Banana 3"}（1K 600 + 2K 300/日）`);
+    addMeta("· 另享 2.1 池 1,000 张/日 · 8K 超分 50 次/日");
   } else if (p.syncSource === "quota_aistudio") {
     addMeta("· 覆盖 Vertex AI & AI Studio");
     if (meta.originalCreditsUsd !== undefined && meta.originalCreditsUsd !== null) {

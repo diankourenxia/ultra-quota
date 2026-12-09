@@ -113,19 +113,20 @@ export function defaultQuotaState(nowMs = Date.now()) {
       })),
       {
         id: "flow_free_images",
-        name: "Flow 每日免费生图",
+        name: "Flow 免费生图 · NB3",
         unit: "张",
         builtin: true,
         syncSource: "",
         account: "",
         balance: null,
-        dailyLimit: 1000,
-        monthlyLimit: 30000,
+        dailyLimit: 900,
+        monthlyLimit: 27000,
         lastSyncedAt: null,
         meta: {
           zeroCredit: true,
-          model: "Nano Banana 2.1",
+          model: "Nano Banana 3",
           resetCycle: "daily",
+          breakdown: "1K 600 + 2K 300",
         },
         updatedAt: nowMs,
       },
@@ -144,13 +145,19 @@ export function normalizeQuotaState(raw) {
 
   for (const defPool of base.pools) {
     const existing = byId.get(defPool.id);
+    const isLegacyNb21 =
+      defPool.id === "flow_free_images" &&
+      existing &&
+      (!existing.meta?.model || existing.meta.model === "Nano Banana 2.1") &&
+      (Number(existing.dailyLimit) === 1000 || existing.name === "Flow 每日免费生图");
     pools.push(
       existing
         ? {
             ...defPool,
             ...existing,
             name:
-              defPool.id === "aistudio_billing" && existing.name === "AI Studio 赠金"
+              (defPool.id === "aistudio_billing" && existing.name === "AI Studio 赠金") ||
+              (defPool.id === "flow_free_images" && existing.name === "Flow 每日免费生图")
                 ? defPool.name
                 : existing.name || defPool.name,
             builtin: true,
@@ -159,9 +166,15 @@ export function normalizeQuotaState(raw) {
               existing.balance === null || existing.balance === "" || existing.balance === undefined
                 ? null
                 : roundNum(existing.balance, 2),
-            dailyLimit: Math.max(0, Number(existing.dailyLimit) || 0),
-            monthlyLimit: Math.max(0, Number(existing.monthlyLimit) || 0),
-            meta: existing.meta && typeof existing.meta === "object" ? { ...existing.meta } : {},
+            dailyLimit: isLegacyNb21 ? defPool.dailyLimit : Math.max(0, Number(existing.dailyLimit) || 0),
+            monthlyLimit: isLegacyNb21 ? defPool.monthlyLimit : Math.max(0, Number(existing.monthlyLimit) || 0),
+            meta:
+              existing.meta && typeof existing.meta === "object"
+                ? {
+                    ...existing.meta,
+                    ...(isLegacyNb21 ? { model: "Nano Banana 3", breakdown: "1K 600 + 2K 300" } : {}),
+                  }
+                : { ...(defPool.meta || {}) },
           }
         : defPool,
     );
@@ -877,7 +890,7 @@ export function buildDemoQuotaState(nowMs = Date.now()) {
   if (byId.flow_free_images) {
     byId.flow_free_images.account = email;
     byId.flow_free_images.lastSyncedAt = nowMs - 120_000;
-    byId.flow_free_images.meta = { zeroCredit: true, model: "Nano Banana 2.1", resetCycle: "daily" };
+    byId.flow_free_images.meta = { zeroCredit: true, model: "Nano Banana 3", resetCycle: "daily", breakdown: "1K 600 + 2K 300" };
     const freeImgDaily = [
       [4, 24, "Flow 免费生图：角色三视图底图 × 24（0 积分）"],
       [2, 18, "Flow 免费生图：云锚城场景氛围图 × 18（0 积分）"],

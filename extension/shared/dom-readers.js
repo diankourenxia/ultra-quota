@@ -649,7 +649,24 @@
               );
               if (modeBtn) {
                 clickDeep(modeBtn);
-                await swSleep(250);
+                await swSleep(280);
+              }
+              if (mediaType === "image") {
+                const wantModel = String(payload.model || "Nano Banana 3").trim();
+                const modelBtn = overlay.querySelector('button[aria-label="Select model family"]') ||
+                  document.querySelector('button[aria-label="Select model family"]');
+                if (modelBtn && !String(modelBtn.innerText || "").toLowerCase().includes(wantModel.toLowerCase())) {
+                  clickDeep(modelBtn);
+                  await swSleep(350);
+                  const menuItems = [...document.querySelectorAll('[role="menuitem"]')].filter((el) => isVisible(el));
+                  const pick =
+                    menuItems.find((el) => (el.innerText || "").replace(/🍌/g, "").replace(/\s+/g, " ").trim().toLowerCase() === wantModel.toLowerCase()) ||
+                    menuItems.find((el) => (el.innerText || "").toLowerCase().includes(wantModel.toLowerCase()));
+                  if (pick) {
+                    clickDeep(pick);
+                    await swSleep(220);
+                  }
+                }
               }
             }
             if ([1, 2, 3, 4].includes(batchCount)) {

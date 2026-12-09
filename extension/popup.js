@@ -66,8 +66,8 @@ function describeMeta(item) {
     return "Google Drive 存储余量";
   }
   if (pool.id === "flow_free_images") {
-    const model = meta.model || "Nano Banana 2.1";
-    return `0 积分 · ${model} · 今日已用 ${fmtNum(today.used)} 张`;
+    const model = meta.model || "Nano Banana 3";
+    return `0 积分 · ${model} (1K 600+2K 300) · 今日已用 ${fmtNum(today.used)} 张`;
   }
   if (pool.syncSource === "quota_aistudio") {
     if (meta.originalCreditsUsd !== undefined && meta.originalCreditsUsd !== null) {
