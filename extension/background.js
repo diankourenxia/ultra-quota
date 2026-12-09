@@ -48,6 +48,7 @@ const TASK_PUMP_ALARM = "ultra-quota-task-pump";
 const FLOW_POST_VIDEO_SYNC_ALARM = "ultra-quota-flow-post-video";
 const BILLING_NOTIFICATION_ID = "ultra-quota-colab-billing";
 const BILLING_ALERT_COOLDOWN_MS = 15 * 60 * 1000;
+const FLOW_JOB_COOLDOWN_MS = 30 * 1000;
 const LOCAL_HUD_PUSH_URL = "http://127.0.0.1:17890/push";
 
 let syncInFlight = false;
@@ -986,6 +987,18 @@ async function pumpFlowLane(taskState, quotaState) {
     .sort((a, b) => a.createdAt - b.createdAt)[0];
 
   if (!nextJob) return { state, qState };
+
+  // Enforce 30s cooldown after previous Google Flow generation finishes to avoid rate-limit / unusual activity checks.
+  const lastFlowDoneAt = state.jobs
+    .filter((j) => j.runner === "google_flow" && j.completedAt)
+    .reduce((maxTs, j) => Math.max(maxTs, Number(j.completedAt) || 0), 0);
+  const cooldownElapsed = lastFlowDoneAt > 0 ? Date.now() - lastFlowDoneAt : FLOW_JOB_COOLDOWN_MS;
+  if (lastFlowDoneAt > 0 && cooldownElapsed < FLOW_JOB_COOLDOWN_MS) {
+    const remainSec = Math.max(1, Math.ceil((FLOW_JOB_COOLDOWN_MS - cooldownElapsed) / 1000));
+    nextJob.statusText = `频控冷却中 · 约 ${remainSec}s 后自动提交（间隔 30s）`;
+    nextJob.updatedAt = Date.now();
+    return { state, qState, needsFastPoll: true };
+  }
 
   nextJob.status = "uploading";
   nextJob.statusText = "正在连接 Google Flow 页面并记录提交前积分...";
